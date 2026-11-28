@@ -414,3 +414,44 @@ lake env lean verification/runs/2026-11-25-package-c-orbit/TreeBudgetNodeExec.le
 'UAVProof.TreeBudgetOrbitPrototype.exTopRows_m2_d2_deeper' does not depend on any axioms
 ```
 All eight outputs are subsets of `{propext, Classical.choice, Quot.sound}` with no `sorryAx` or custom axioms.
+
+---
+
+## Round 13: Whole-Tree Executable Orbit Boolean Decision (`orbitTable`, `checkOrbit`, `checkOrbit_eq_true_iff`) — `TreeBudgetOrbitDecision.lean`
+
+### Deliverables (`TreeBudgetOrbitDecision.lean`)
+Imports `LeanCompletion.UAV.TreeBudgetSubtreeDP`, `TreeBudgetNodeExec` (`E_NODE=0`), and `TreeBudgetRootSplit` (`E_ROOT=0`).
+
+1. **Recursive whole-tree orbit table (`nodeExecList`, `orbitTable`, `orbitTable_eq`, `orbitTable_valid`, `orbitTable_spec`)**:
+   - Materializes each direct child's orbit table once per node by well-founded recursion on `R.rank v` (avoiding recomputation across `topRows`).
+   - Eliminates both child-table hypotheses by tree induction, proving `ValidHistEntries` for every emitted entry and `(∃ out ∈ orbitTable R H s m v, denoteHist out = h) ↔ ChildHist R H m s v h` for every non-root `v : Fin N`.
+2. **Whole-tree Boolean decision (`histActiveBudgetOk`, `checkOrbit`, `checkOrbit_eq_true_iff`, `checkOrbit_eq_false_iff`)**:
+   - Checks `(rootChildren.map H).sum = m` and `rootChildren.all fun u => (orbitTable R H s m u).any (histActiveBudgetOk T)` (testing budget only on active routes, handling `T < 0`).
+   - Chains `orbitTable_spec` and `matrixFeasible_iff_root_split` to prove `checkOrbit R H s m T = true ↔ TreeBudgetMatrix.MatrixFeasible R H m s T`.
+3. **Regressions through `checkOrbit`**:
+   - Two leaves with costs `-3, -2`, `m = 2`, `H = ![0, 1, 1]`: `exCheckOrbit_two_leaves_accept_neg1` (`T = -1 → true`), `exCheckOrbit_two_leaves_reject_neg3` (`T = -3 → false`).
+   - Root children demand sum `≠ m`: `exCheckOrbit_root_sum_mismatch_reject` (`m = 3 → false`).
+   - `m = 0` on 3-vertex chain `0 → 1 → 2`: `exCheckOrbit_m0_all_zero_accept` (`H = ![0, 0, 0] → true`), `exCheckOrbit_m0_deep_positive_reject` (`H = ![0, 0, 1] → false`).
+
+### Verification Command & Output
+Command run from `G:\lean666\jsp_001022_extension`:
+```powershell
+$env:LEAN_PATH = "G:\lean666\jsp_001022_extension\verification\runs\2026-11-25-package-c-orbit"
+lake env lean verification/runs/2026-11-25-package-c-orbit/TreeBudgetOrbitDecision.lean
+```
+
+- **Exit code**: `0` (zero errors, zero warnings)
+- **Saved raw log**: `lean_check_orbit_decision.log`
+- **Axiom audit (`#print axioms`)**:
+```text
+'UAVProof.TreeBudgetOrbitPrototype.orbitTable_valid' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UAVProof.TreeBudgetOrbitPrototype.orbitTable_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UAVProof.TreeBudgetOrbitPrototype.checkOrbit_eq_true_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UAVProof.TreeBudgetOrbitPrototype.checkOrbit_eq_false_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UAVProof.TreeBudgetOrbitPrototype.exCheckOrbit_two_leaves_accept_neg1' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UAVProof.TreeBudgetOrbitPrototype.exCheckOrbit_two_leaves_reject_neg3' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UAVProof.TreeBudgetOrbitPrototype.exCheckOrbit_root_sum_mismatch_reject' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UAVProof.TreeBudgetOrbitPrototype.exCheckOrbit_m0_all_zero_accept' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UAVProof.TreeBudgetOrbitPrototype.exCheckOrbit_m0_deep_positive_reject' depends on axioms: [propext, Classical.choice, Quot.sound]
+```
+All nine outputs are subsets of `{propext, Classical.choice, Quot.sound}` with no `sorryAx` or custom axioms.
