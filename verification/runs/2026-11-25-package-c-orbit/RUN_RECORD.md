@@ -455,3 +455,70 @@ lake env lean verification/runs/2026-11-25-package-c-orbit/TreeBudgetOrbitDecisi
 'UAVProof.TreeBudgetOrbitPrototype.exCheckOrbit_m0_deep_positive_reject' depends on axioms: [propext, Classical.choice, Quot.sound]
 ```
 All nine outputs are subsets of `{propext, Classical.choice, Quot.sound}` with no `sorryAx` or custom axioms.
+
+
+---
+
+## Round 14: Integration 1 — Canonical Key, Per-Layer Dedup, Direct Seed & Three-State Exact Minimum Budget (`K + V`)
+
+### Deliverables
+1. **`TreeBudgetOrbitCanon.lean` (K1–K2)**:
+   - Total order `jointTypeLt` / `jointTypeLe` on `JointType := Bool × ℚ` and canonical sorting `canon : HistEntries → HistEntries`.
+   - `canon_eq_iff_denoteHist_eq : ValidHistEntries e → ValidHistEntries f → (canon e = canon f ↔ denoteHist e = denoteHist f)` and `canon_idem`.
+   - Generic stable first-witness deduplication `dedupByKey` (`mem_of_mem_dedupByKey`, `nodup_map_key_dedupByKey`, `exists_mem_dedupByKey_iff`).
+   - Per-layer deduplicated orbit DP (`histJoinExecDedup`, `advanceExecDedup`, `nodeExecListDedup`, `orbitTableDedup`, `checkOrbitDedup`) with `orbitTableDedup_valid`, `orbitTableDedup_nodup_canon`, `orbitTableDedup_spec`, `checkOrbitDedup_eq_checkOrbit`, and `checkOrbitDedup_eq_true_iff`.
+2. **`TreeBudgetDirectSeed.lean` (K3)**:
+   - Positive-multiplicity top-edge count distributions `TopDist := List (ℕ × ℕ)` and direct enumerator `directTopDists m d isRootChild` (O(1) single distribution for root children, descending partition recursion for deeper nodes).
+   - `exists_mem_directTopDists_iff`, `orbitTableDirect`, `orbitTableDirect_valid`, `orbitTableDirect_nodup_canon`, `orbitTableDirect_spec`, `checkOrbitDirect_eq_checkOrbit`, `checkOrbitDirect_eq_true_iff`.
+   - Regressions: `exDirectTopDists_rootChild_12_6` (`directTopDists 12 6 true = [[(1, 6), (0, 6)]]` — 1 distribution vs 924 labeled vectors); `exDirectTopDists_zero_weight_collision` (`w = 0, m = 2, d = 4` enumerates both `[(3, 1), (1, 1)]` and `[(2, 2)]` under identical canonical key `[((true, 0), 2)]`).
+3. **`TreeBudgetOrbitRegion.lean` (V)**:
+   - Three-state `BudgetRegion` (`emptyQ | allQ | lower (q : ℚ)`), `unionRegion`, `interRegion`, `entryRegion`, `branchRegion`, `orbitRegion` (over `orbitTableDirect`), and `orbitRegionBaseline` (over `orbitTable`).
+   - `budgetRegion_ext`, `holds_orbitRegion_iff_checkOrbitDirect`, `holds_orbitRegion_iff_matrixFeasible`, `orbitRegion_eq_orbitRegionBaseline`, and optimality corollaries `orbitRegion_eq_lower_spec` / `orbitRegion_eq_allQ_spec` / `orbitRegion_eq_emptyQ_spec`.
+   - Regressions: `exOrbitRegion_two_leaves_neg2` & `exOrbitRegion_two_leaves_accept_neg2_reject_neg5_2` (`s = ![0, -3, -2], m = 2` → `.lower (-2)`, accepted at `-2`, rejected at `-5/2`); `exOrbitRegion_root_only` (`N = 1`: `m = 0 → .allQ`, `m = 1 → .emptyQ`); `exOrbitRegion_deep_pos_under_zero_root_child` (`H = ![0, 0, 1], m = 0 → .emptyQ`).
+
+### Verification & Axiom Audit (All `EXIT_CODE=0`, zero errors, zero warnings)
+- `TreeBudgetOrbitCanon.lean` (`lake env lean -o TreeBudgetOrbitCanon.olean TreeBudgetOrbitCanon.lean`):
+  - `canon_eq_iff_denoteHist_eq`, `orbitTableDedup_nodup_canon`, `orbitTableDedup_spec`, `checkOrbitDedup_eq_checkOrbit`, `checkOrbitDedup_eq_true_iff`: `[propext, Classical.choice, Quot.sound]`; `dedupByKey`: `[propext]`.
+- `TreeBudgetDirectSeed.lean` (`lake env lean -o TreeBudgetDirectSeed.olean TreeBudgetDirectSeed.lean`):
+  - `exists_mem_directTopDists_iff`, `orbitTableDirect_nodup_canon`, `orbitTableDirect_spec`, `checkOrbitDirect_eq_checkOrbit`, `checkOrbitDirect_eq_true_iff`: `[propext, Classical.choice, Quot.sound]`.
+- `TreeBudgetOrbitRegion.lean` (`lake env lean -o TreeBudgetOrbitRegion.olean TreeBudgetOrbitRegion.lean`):
+  - `budgetRegion_ext`, `holds_orbitRegion_iff_checkOrbitDirect`, `holds_orbitRegion_iff_matrixFeasible`, `orbitRegion_eq_orbitRegionBaseline`, `orbitRegion_eq_lower_spec`, `exOrbitRegion_two_leaves_neg2`: `[propext, Classical.choice, Quot.sound]`.
+
+---
+
+## Round 15: Integration 2 — Multiplicity-Preserving Compressed Certificate Replay, Package A Bridge, C0 Closure & Independent Oracle (`W + A-Bridge + C0 + E`)
+
+### Deliverables
+1. **`TreeBudgetOrbitReplay.lean` (W1–W2)**:
+   - Fuel-bounded synchronous mass-splitting kernel `zipMassAux` / `zipMass` with universal completeness `zipMass_isSome`, positivity `zipMassAux_pos`, left/right marginal preservation `zipMassAux_left_marginal` / `zipMassAux_right_marginal`, total mass preservation `zipMassAux_massSum`, and multiplicity-independent segment bound `zipMassAux_length_le` (`≤ xs.length + ys.length - 1`).
+   - Coarse-to-fine transport refinement `refineTransport` and universal theorem `refineTransport_spec`: lifts any valid coarse transport table `cells` to fine pattern transport `W` for *arbitrary* same-key pattern representatives, preserving left/right pattern marginals and every coarse cell mass.
+   - Regressions: `exZipMass_pow_2_80` (single segment of mass `2^80`), `exRefineTransport_all_ones_2x2` (splitting a coarse block across a `2 × 2` all-ones table).
+2. **`TreeBudgetOrbitCert.lean` (W3 + Integration)**:
+   - Compressed pattern queues `PatternQueue N` with multiplicity-merging `addPattern` / `mergePatterns` (distinct full rows, strictly positive multiplicities).
+   - Provenance-carrying deduplicated orbit DP (`HistSource`, `SourcedHist`, `orbitTableSourced`) with exact projection `orbitTableSourced_map_hist : (orbitTableSourced R H s m v).map SourcedHist.hist = orbitTableDirect R H s m v`.
+   - Recursive compressed-pattern replay `replaySource` backed by `refineTransport` (never expands `m × N` matrix), proving `replaySource_orbitTableSourced_valid`.
+   - Whole-tree certificate solver `solveOrbitCert` and optimal-budget entry `solveOrbitOptCert`:
+     - `solveOrbitCert_isSome_iff : (solveOrbitCert R H s m T).isSome = true ↔ MatrixFeasible R H m s T`;
+     - `solveOrbitCert_eq_none_iff : solveOrbitCert R H s m T = none ↔ ¬ MatrixFeasible R H m s T`;
+     - `solveOrbitCert_checkCertificate : solveOrbitCert R H s m T = some C → checkCertificate R H m s T C = true`;
+     - `solveOrbitCert_pos_and_nodup : solveOrbitCert R H s m T = some C → (∀ i, 0 < C.count i) ∧ Function.Injective C.row`;
+     - `solveOrbitOptCert_spec`: optimal-budget certificate across `.lower q`, `.allQ`, and `.emptyQ`.
+3. **`TreeBudgetOrbitPackageABridge.lean` (Package A Sparse Verifier Bridge)**:
+   - `verify_encoded_of_checked` and `verify_encoded_solveOrbitCert`: connects `solveOrbitCert` outputs directly to `TreeBudgetSparseVerifier.verify x (encodeCert C) = true` via `checkWire_encode`.
+4. **`TreeBudgetC0Closure.lean` (C0 Complete-Matrix Permutation Invariance & Merge Equivariance)**:
+   - `matrixWitness_reindex` (explicit witness-level transport of all four `MatrixFeasible` constraints), `rowCost_reindexMatrix`, `rowCostMultiset_reindexMatrix`, `peakCost_reindexMatrix` (exact peak-cost invariance for non-empty route families), `mergeCompact_reindex`, and `reindexMatrix_add`.
+5. **`check_package_c_oracle.py` (E: Independent Brute-Force Oracle & 4-Stage Metrics)**:
+   - 8/8 fixed regression suites from Section 6 of `package_c_local_handoff_20261129.md` passed (including `m = 12, d = 6` 924 vs 1, `zipMass` `2^80`, `(4, 4)` vs `(0, 8) + (0, 8)` peak-pruning control, `w_v = 0` collision, non-zero root renumbering, asymmetric axis-shuffle negative control).
+   - 175/175 small-instance brute-force labeled-matrix oracle cases (`1 ≤ N ≤ 4, 0 ≤ m ≤ 3, 0 ≤ H(v) ≤ 2`, non-zero roots, signed rationals) matched 100% on three-state `BudgetRegion`, boundary `q` vs `q - 1/1000`, and `check_certificate`.
+   - Separate 4-stage metrics (e.g. `star5_m4`: Baseline `32` seeds / `756` tables → Dedup `32` seeds / `7` tables → DirectSeed `6` seeds / `7` tables → Replay `4` segments / `2` distinct certificate rows for `m = 4` routes), total runtime `0.03s`.
+
+### Verification & Axiom Audit (All `EXIT_CODE=0`, zero errors, zero warnings)
+- `TreeBudgetOrbitReplay.lean`:
+  - `zipMass_isSome`, `refineTransport_spec`: `[propext, Classical.choice, Quot.sound]`; `zipMassAux_left_marginal`, `zipMassAux_right_marginal`, `zipMassAux_length_le`: `[propext, Quot.sound]`; `exZipMass_pow_2_80`: `[propext]`.
+- `TreeBudgetOrbitCert.lean`:
+  - `orbitTableSourced_map_hist`, `replaySource_orbitTableSourced_valid`, `solveOrbitCert_isSome_iff`, `solveOrbitCert_eq_none_iff`, `solveOrbitCert_checkCertificate`, `solveOrbitCert_pos_and_nodup`, `solveOrbitOptCert_spec`: `[propext, Classical.choice, Quot.sound]`.
+- `TreeBudgetOrbitPackageABridge.lean` (verified against `TreeBudgetSparseVerifier.olean` + `TreeBudgetOrbitCert.olean`):
+  - `verify_encoded_of_checked`, `verify_encoded_solveOrbitCert`: `[propext, Classical.choice, Quot.sound]`.
+- `TreeBudgetC0Closure.lean`:
+  - `matrixWitness_reindex`, `rowCostMultiset_reindexMatrix`, `peakCost_reindexMatrix`, `mergeCompact_reindex`: `[propext, Classical.choice, Quot.sound]`; `reindexMatrix_add`: `[Quot.sound]`.
+- `python check_package_c_oracle.py`: `EXIT_CODE=0`, `ALL CHECKS PASSED in 0.03s`.
