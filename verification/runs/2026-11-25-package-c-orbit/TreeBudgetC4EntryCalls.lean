@@ -369,9 +369,13 @@ theorem nodeSourcedMeasured_forward {N : Nat} (v : Fin N) (m d : Nat) (b : Bool)
   have hstats := congrArg Prod.snd hr
   dsimp only at hdata hstats
   apply Prod.ext
-  · exact hdata
   · unfold forwardView nodeSourcedMeasured nodeDirectMeasured
     dsimp only
+    simp only [directTopDistsCounted_fst, id_eq]
+    exact hdata
+  · unfold forwardView nodeSourcedMeasured nodeDirectMeasured
+    dsimp only
+    simp only [directTopDistsCounted_fst]
     rw [forwardCounts_add, forwardCounts_add, hstats]
     congr 1
     funext f
@@ -848,11 +852,12 @@ theorem nodeDirectMeasured_search_bound (m d : Nat) (b : Bool) (w : ℚ)
   have h := foldStats_search_bound children
     (dedupHistCounted ((directTopDists m d b).map (distToHistEntries w))).1 k
   rw [dedupHistCounted_fst] at h
-  have hzero : ∀ (n u a p : Nat), searchCalls
-      { seedsRaw := n, seedsUnique := u, canonComps := a, dedupProbes := p } k = 0 := by
-    intro n u a p; cases k <;> rfl
+  have hzero : ∀ (sc n u a p : Nat), searchCalls
+      { seedAuxCalls := sc, seedsRaw := n, seedsUnique := u, canonComps := a, dedupProbes := p } k = 0 := by
+    intro sc n u a p; cases k <;> rfl
   unfold nodeDirectMeasured
   dsimp only
+  simp only [directTopDistsCounted_fst]
   rw [searchCalls_add, hzero, Nat.zero_add, dedupHistCounted_fst]
   exact h
 
@@ -1025,4 +1030,406 @@ end SearchBoundRegressions
 #print axioms SearchBoundRegressions.forbidden_cell
 #print axioms SearchBoundRegressions.empty_root
 #print axioms SearchBoundRegressions.deep_failure
+end UAVProof.TreeBudgetOrbitPrototype
+
+
+/-!
+Round 21: exact direct-seed `enumTopDistsAux` invocation counts (`seedAuxCalls`),
+both universal upper bounds (geometric `searchLevels` and tight binomial `(r + j + 1).choose j`),
+and the exact three-regime formula `seedAuxPassTotal R H m` on both optimal-certificate solvers.
+-/
+namespace UAVProof.TreeBudgetOrbitPrototype
+open UAVProof.TreeFlowExistence UAVProof.TreeBudgetSubtreeState UAVProof.TreeBudgetSubtreeExecutable
+set_option autoImplicit false
+
+/-- Universal geometric search-tree bound on `enumTopDistsCalls` for `r ≤ M`. -/
+theorem enumTopDistsCalls_le_searchLevels (M j r b : Nat) (hr : r ≤ M) :
+    enumTopDistsCalls j r b ≤ searchLevels (M + 1) (j + 1) := by
+  induction j generalizing r b with
+  | zero =>
+    simp [enumTopDistsCalls, searchLevels]
+  | succ j ih =>
+    let hi := min r (b / (j + 1))
+    have hhi : hi ≤ M := by dsimp [hi]; omega
+    have hc := sum_map_le_length_mul (List.range (hi + 1))
+      (fun k => enumTopDistsCalls j (r - k) (b - (j + 1) * k))
+      (searchLevels (M + 1) (j + 1))
+      (fun k _ => ih (r - k) (b - (j + 1) * k) (by omega))
+    simp only [List.length_range] at hc
+    change 1 + ((List.range (hi + 1)).map fun k =>
+        enumTopDistsCalls j (r - k) (b - (j + 1) * k)).sum ≤
+      1 + (M + 1) * searchLevels (M + 1) (j + 1)
+    exact Nat.add_le_add_left (hc.trans (Nat.mul_le_mul_right _ (by omega))) 1
+
+/-- Specialization at `M = r`: `C(j, r, b) ≤ ∑_{t=0}^j (r + 1)^t`. -/
+theorem enumTopDistsCalls_le_geom_sum (j r b : Nat) :
+    enumTopDistsCalls j r b ≤ ((List.range (j + 1)).map fun t => (r + 1) ^ t).sum := by
+  rw [← searchLevels_eq_sum]
+  exact enumTopDistsCalls_le_searchLevels r j r b (Nat.le_refl r)
+
+/-- Stars-and-bars recurrence bounding `enumTopDistsCalls` uniformly in `b`. -/
+def seedBinomRec : Nat → Nat → Nat
+  | 0, _ => 1
+  | j + 1, r => 1 + ∑ u ∈ Finset.range (r + 1), seedBinomRec j u
+
+private theorem list_range_map_sum (n : Nat) (f : Nat → Nat) :
+    ((List.range n).map f).sum = ∑ k ∈ Finset.range n, f k := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [List.range_succ, Finset.sum_range_succ, ih]
+
+theorem enumTopDistsCalls_le_seedBinomRec (j r b : Nat) :
+    enumTopDistsCalls j r b ≤ seedBinomRec j r := by
+  induction j generalizing r b with
+  | zero => exact Nat.le_refl 1
+  | succ j ih =>
+    let hi := min r (b / (j + 1))
+    have hhi : hi ≤ r := Nat.min_le_left r _
+    simp only [enumTopDistsCalls, seedBinomRec]
+    apply Nat.add_le_add_left
+    have hstep1 :
+        ((List.range (hi + 1)).map fun k => enumTopDistsCalls j (r - k) (b - (j + 1) * k)).sum ≤
+          ((List.range (hi + 1)).map fun k => seedBinomRec j (r - k)).sum :=
+      sum_map_le_sum_map (List.range (hi + 1)) _ _ (fun k _ => ih (r - k) (b - (j + 1) * k))
+    refine hstep1.trans ?_
+    rw [list_range_map_sum]
+    have hinj : Set.InjOn (fun k => r - k) ↑(Finset.range (hi + 1)) := by
+      intro k1 hk1 k2 hk2 heq
+      simp only [Finset.mem_coe, Finset.mem_range] at hk1 hk2
+      dsimp only at heq
+      omega
+    rw [← Finset.sum_image hinj]
+    apply Finset.sum_le_sum_of_subset
+    intro u hu
+    rcases Finset.mem_image.mp hu with ⟨k, hk, rfl⟩
+    simp only [Finset.mem_range] at hk ⊢
+    omega
+
+theorem seedBinomRec_eq_choose (j r : Nat) :
+    seedBinomRec j r = Nat.choose (r + j + 1) j := by
+  induction j generalizing r with
+  | zero => simp [seedBinomRec]
+  | succ j ih =>
+    simp only [seedBinomRec, ih]
+    induction r with
+    | zero =>
+      simp only [Finset.range_one, Finset.sum_singleton, Nat.zero_add]
+      have hc := Nat.choose_succ_succ (j + 1) j
+      have hself := Nat.choose_self (j + 1)
+      simp only [Nat.succ_eq_add_one] at hc hself ⊢
+      omega
+    | succ r ihr =>
+      rw [Finset.sum_range_succ, ← Nat.add_assoc, ihr]
+      have h1 : r + (j + 1) + 1 = r + j + 2 := by omega
+      have h2 : r + 1 + j + 1 = r + j + 2 := by omega
+      have h3 : r + 1 + (j + 1) + 1 = (r + j + 2) + 1 := by omega
+      have hc := Nat.choose_succ_succ (r + j + 2) j
+      simp only [Nat.succ_eq_add_one] at hc
+      rw [h1, h2, h3, hc]
+      omega
+
+/-- Tight universal binomial upper bound: `C(j, r, b) ≤ (r + j + 1).choose j`. -/
+theorem enumTopDistsCalls_le_choose (j r b : Nat) :
+    enumTopDistsCalls j r b ≤ Nat.choose (r + j + 1) j := by
+  rw [← seedBinomRec_eq_choose]
+  exact enumTopDistsCalls_le_seedBinomRec j r b
+
+/-- Deep vertices: all vertices strictly below the root's direct children. -/
+def deepVertices {N : Nat} (R : RootedTree (Fin N)) : Finset (Fin N) :=
+  Finset.univ.filter fun v => v ≠ R.root ∧ R.parent v ≠ R.root
+
+/-- Exact `enumTopDistsAux` call count of one full tree table-build pass, depending only on `(R, H, m)`. -/
+def seedAuxPassTotal {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat) (m : Nat) : Nat :=
+  ∑ v ∈ deepVertices R, enumTopDistsCalls (H v) m (H v)
+
+/-- Per-vertex contribution to `seedAuxCalls` during one full pass. -/
+def nodeSeedAuxCost {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (m : Nat) (v : Fin N) : Nat :=
+  if v = R.root ∨ R.parent v = R.root then 0 else enumTopDistsCalls (H v) m (H v)
+
+theorem seedAuxPassTotal_eq_univ_sum {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (m : Nat) :
+    seedAuxPassTotal R H m = ∑ v : Fin N, nodeSeedAuxCost R H m v := by
+  unfold seedAuxPassTotal deepVertices nodeSeedAuxCost
+  rw [Finset.sum_filter]
+  apply Finset.sum_congr rfl
+  intro v _
+  by_cases h1 : v = R.root <;> by_cases h2 : R.parent v = R.root <;> simp [h1, h2]
+
+@[simp] theorem seedAuxCalls_zero : (0 : EntryStats).seedAuxCalls = 0 := rfl
+
+@[simp] theorem seedAuxCalls_add (a b : EntryStats) :
+    (a + b).seedAuxCalls = a.seedAuxCalls + b.seedAuxCalls := rfl
+
+@[simp] theorem collectStats_seedAuxCalls {α : Type*} (xs : List (α × EntryStats)) :
+    (collectStats xs).2.seedAuxCalls = (xs.map fun x => x.2.seedAuxCalls).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp only [collectStats, seedAuxCalls_add, List.map_cons, List.sum_cons, ih]
+
+@[simp] theorem joinDirectMeasured_seedAuxCalls (p c : HistEntries) :
+    (joinDirectMeasured p c).2.seedAuxCalls = 0 := rfl
+
+@[simp] theorem joinSourcedMeasured_seedAuxCalls {N : Nat} (p c : SourcedHist N) :
+    (joinSourcedMeasured p c).2.seedAuxCalls = 0 := rfl
+
+@[simp] theorem advanceDirectMeasured_seedAuxCalls (prev child : List HistEntries) :
+    (advanceDirectMeasured prev child).2.seedAuxCalls = 0 := by
+  change (collectStats (prev.flatMap fun p => child.map fun c => joinDirectMeasured p c)).2.seedAuxCalls + 0 = 0
+  simp only [Nat.add_zero, collectStats_seedAuxCalls, List.map_flatMap, List.map_map, Function.comp_def,
+    joinDirectMeasured_seedAuxCalls]
+  induction prev with
+  | nil => rfl
+  | cons p ps ih => simpa [List.flatMap_cons, List.sum_append] using ih
+
+@[simp] theorem advanceSourcedMeasured_seedAuxCalls {N : Nat} (prev child : List (SourcedHist N)) :
+    (advanceSourcedMeasured prev child).2.seedAuxCalls = 0 := by
+  change (collectStats (prev.flatMap fun p => child.map fun c => joinSourcedMeasured p c)).2.seedAuxCalls + 0 = 0
+  simp only [Nat.add_zero, collectStats_seedAuxCalls, List.map_flatMap, List.map_map, Function.comp_def,
+    joinSourcedMeasured_seedAuxCalls]
+  induction prev with
+  | nil => rfl
+  | cons p ps ih => simpa [List.flatMap_cons, List.sum_append] using ih
+
+theorem foldStats_seedAuxCalls_zero {α β : Type*} (f : α → β → α × EntryStats)
+    (h : ∀ a b, (f a b).2.seedAuxCalls = 0) (xs : List β) (a : α) :
+    (foldStats f xs a).2.seedAuxCalls = 0 := by
+  induction xs generalizing a with
+  | nil => rfl
+  | cons x xs ih => simp only [foldStats, seedAuxCalls_add, h, ih, Nat.add_zero]
+
+@[simp] theorem nodeDirectMeasured_seedAuxCalls (m d : Nat) (b : Bool) (w : ℚ)
+    (children : List (List HistEntries)) :
+    (nodeDirectMeasured m d b w children).2.seedAuxCalls =
+      if b then 0 else enumTopDistsCalls d m d := by
+  unfold nodeDirectMeasured
+  dsimp only
+  rw [seedAuxCalls_add, foldStats_seedAuxCalls_zero _ advanceDirectMeasured_seedAuxCalls,
+    Nat.add_zero, directTopDistsCounted_snd]
+
+@[simp] theorem nodeSourcedMeasured_seedAuxCalls {N : Nat} (v : Fin N) (m d : Nat) (b : Bool) (w : ℚ)
+    (children : List (List (SourcedHist N))) :
+    (nodeSourcedMeasured v m d b w children).2.seedAuxCalls =
+      if b then 0 else enumTopDistsCalls d m d := by
+  unfold nodeSourcedMeasured
+  dsimp only
+  rw [seedAuxCalls_add, foldStats_seedAuxCalls_zero _ advanceSourcedMeasured_seedAuxCalls,
+    Nat.add_zero, directTopDistsCounted_snd]
+
+theorem orbitTableDirectCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) (hv : v ≠ R.root) :
+    (orbitTableDirectCounted R H s m v).2.seedAuxCalls =
+      ∑ x ∈ subtree R v, nodeSeedAuxCost R H m x := by
+  rw [orbitTableDirectCounted]
+  simp only [seedAuxCalls_add, collectStats_seedAuxCalls, List.map_map, Function.comp_def,
+    nodeDirectMeasured_seedAuxCalls]
+  rw [show (0 : Nat) + ((childrenList R v).attach.map fun x =>
+        (orbitTableDirectCounted R H s m x.val).2.seedAuxCalls).sum =
+      ((childrenList R v).attach.map fun x =>
+        (orbitTableDirectCounted R H s m x.val).2.seedAuxCalls).sum from Nat.zero_add _]
+  have hchildren :
+      ((childrenList R v).attach.map fun u =>
+        (orbitTableDirectCounted R H s m u.val).2.seedAuxCalls) =
+      (childrenList R v).map fun u => ∑ x ∈ subtree R u, nodeSeedAuxCost R H m x := by
+    conv_rhs => rw [← List.attach_map_val]
+    apply List.map_congr_left
+    intro u _
+    have hch : u.val ∈ R.children v := (mem_childrenList R v u.val).mp u.property
+    exact orbitTableDirectCounted_seedAuxCalls R H s m u.val ((R.mem_children v u.val).mp hch).1
+  have hself : (if decide (R.parent v = R.root) = true then 0 else enumTopDistsCalls (H v) m (H v)) =
+      nodeSeedAuxCost R H m v := by
+    by_cases hp : R.parent v = R.root <;> simp [nodeSeedAuxCost, hv, hp]
+  rw [hchildren, childrenList_sum R v, hself, sum_subtree R v (nodeSeedAuxCost R H m)]
+  omega
+termination_by R.rank v
+decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+theorem orbitTableSourcedCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) (hv : v ≠ R.root) :
+    (orbitTableSourcedCounted R H s m v).2.seedAuxCalls =
+      ∑ x ∈ subtree R v, nodeSeedAuxCost R H m x := by
+  rw [orbitTableSourcedCounted]
+  simp only [seedAuxCalls_add, collectStats_seedAuxCalls, List.map_map, Function.comp_def,
+    nodeSourcedMeasured_seedAuxCalls]
+  rw [show (0 : Nat) + ((childrenList R v).attach.map fun x =>
+        (orbitTableSourcedCounted R H s m x.val).2.seedAuxCalls).sum =
+      ((childrenList R v).attach.map fun x =>
+        (orbitTableSourcedCounted R H s m x.val).2.seedAuxCalls).sum from Nat.zero_add _]
+  have hchildren :
+      ((childrenList R v).attach.map fun u =>
+        (orbitTableSourcedCounted R H s m u.val).2.seedAuxCalls) =
+      (childrenList R v).map fun u => ∑ x ∈ subtree R u, nodeSeedAuxCost R H m x := by
+    conv_rhs => rw [← List.attach_map_val]
+    apply List.map_congr_left
+    intro u _
+    have hch : u.val ∈ R.children v := (mem_childrenList R v u.val).mp u.property
+    exact orbitTableSourcedCounted_seedAuxCalls R H s m u.val ((R.mem_children v u.val).mp hch).1
+  have hself : (if decide (R.parent v = R.root) = true then 0 else enumTopDistsCalls (H v) m (H v)) =
+      nodeSeedAuxCost R H m v := by
+    by_cases hp : R.parent v = R.root <;> simp [nodeSeedAuxCost, hv, hp]
+  rw [hchildren, childrenList_sum R v, hself, sum_subtree R v (nodeSeedAuxCost R H m)]
+  omega
+termination_by R.rank v
+decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+@[simp] theorem directRootTablesCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (directRootTablesCounted R H s m).2.seedAuxCalls = seedAuxPassTotal R H m := by
+  simp only [directRootTablesCounted, collectStats_seedAuxCalls, List.map_map, Function.comp_def,
+    seedAuxCalls_add, Nat.zero_add]
+  have hmap :
+      ((childrenList R R.root).map fun u => (orbitTableDirectCounted R H s m u).2.seedAuxCalls) =
+      (childrenList R R.root).map fun u => ∑ x ∈ subtree R u, nodeSeedAuxCost R H m x := by
+    apply List.map_congr_left
+    intro u hu
+    have hch : u ∈ R.children R.root := (mem_childrenList R R.root u).mp hu
+    exact orbitTableDirectCounted_seedAuxCalls R H s m u ((R.mem_children R.root u).mp hch).1
+  have huniv : subtree R R.root = Finset.univ := by
+    ext x; simp [mem_subtree, inSubtree_root_all R x]
+  have hr0 : nodeSeedAuxCost R H m R.root = 0 := by simp [nodeSeedAuxCost]
+  have htot := sum_subtree R R.root (nodeSeedAuxCost R H m)
+  rw [huniv, hr0, Nat.zero_add] at htot
+  rw [hmap, childrenList_sum R R.root, ← htot, seedAuxPassTotal_eq_univ_sum]
+
+@[simp] theorem sourcedRootTablesCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (sourcedRootTablesCounted R H s m).2.seedAuxCalls = seedAuxPassTotal R H m := by
+  simp only [sourcedRootTablesCounted, collectStats_seedAuxCalls, List.map_map, Function.comp_def,
+    seedAuxCalls_add, Nat.zero_add]
+  have hmap :
+      ((childrenList R R.root).map fun u => (orbitTableSourcedCounted R H s m u).2.seedAuxCalls) =
+      (childrenList R R.root).map fun u => ∑ x ∈ subtree R u, nodeSeedAuxCost R H m x := by
+    apply List.map_congr_left
+    intro u hu
+    have hch : u ∈ R.children R.root := (mem_childrenList R R.root u).mp hu
+    exact orbitTableSourcedCounted_seedAuxCalls R H s m u ((R.mem_children R.root u).mp hch).1
+  have huniv : subtree R R.root = Finset.univ := by
+    ext x; simp [mem_subtree, inSubtree_root_all R x]
+  have hr0 : nodeSeedAuxCost R H m R.root = 0 := by simp [nodeSeedAuxCost]
+  have htot := sum_subtree R R.root (nodeSeedAuxCost R H m)
+  rw [huniv, hr0, Nat.zero_add] at htot
+  rw [hmap, childrenList_sum R R.root, ← htot, seedAuxPassTotal_eq_univ_sum]
+
+@[simp] theorem assembleMeasured_seedAuxCalls {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
+    (T : ℚ) (tables : List (Fin N × List (SourcedHist N))) :
+    (assembleMeasured R s T tables).2.seedAuxCalls = 0 := by
+  unfold assembleMeasured
+  cases assembleCertFromTablesCounted R s T tables <;> rfl
+
+@[simp] theorem finishMeasured_seedAuxCalls {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
+    (tables : List (Fin N × List (SourcedHist N))) (reg : BudgetRegion) :
+    (finishMeasured R s tables reg).2.seedAuxCalls = 0 := by
+  cases reg <;> simp [finishMeasured]
+
+/-- Exact `seedAuxCalls` formula for the single-pass optimal solver: `0` on root mismatch, `S` otherwise. -/
+theorem solveOrbitOptCertSinglePassCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (solveOrbitOptCertSinglePassCounted R H s m).2.seedAuxCalls =
+      if ((childrenList R R.root).map H).sum = m then seedAuxPassTotal R H m else 0 := by
+  unfold solveOrbitOptCertSinglePassCounted
+  dsimp only
+  split_ifs <;> simp
+
+/-- Exact `seedAuxCalls` formula for the two-pass optimal solver:
+`0` on root mismatch, `S` on compatible `emptyQ`, and `2 * S` when feasible (`allQ` or `lower q`). -/
+theorem solveOrbitOptCertCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (solveOrbitOptCertCounted R H s m).2.seedAuxCalls =
+      if ((childrenList R R.root).map H).sum = m then
+        match orbitRegion R H s m with
+        | .emptyQ => seedAuxPassTotal R H m
+        | .allQ | .lower _ => 2 * seedAuxPassTotal R H m
+      else 0 := by
+  unfold solveOrbitOptCertCounted
+  dsimp only
+  split_ifs with hm
+  · have hreg : (directRootTablesCounted R H s m).1.foldl
+        (fun z xs => interRegion z (branchRegion xs)) .allQ = orbitRegion R H s m := by
+      simp [orbitRegion, hm, List.foldl_map]
+    simp only [hreg]
+    cases orbitRegion R H s m <;> simp [Nat.two_mul]
+  · rfl
+
+namespace SeedAuxRegressions
+open UAVProof.TreeBudgetBranchExamples UAVProof.TreeBudgetCheckerExamples
+open UAVProof.TreeBudgetExamples UAVProof.TreeFlowExamples
+
+/-- Terminal `j = 0`: both `b = 0` and `b > 0` enter once; the former emits 1 distribution, the latter 0. -/
+theorem terminal_j_zero (r b : Nat) :
+    enumTopDistsAuxCounted 0 r 0 = ([addDist 0 r []], 1) ∧
+      enumTopDistsAuxCounted 0 r (b + 1) = ([], 1) :=
+  ⟨rfl, rfl⟩
+
+/-- Root child with `m = d = 0`: emits `[[]]`, `0` auxiliary calls. -/
+theorem root_child_zero_zero :
+    directTopDistsCounted 0 0 true = ([[]], 0) := by
+  decide +kernel
+
+/-- Root child with `d > m`: empty output list, `0` auxiliary calls. -/
+theorem root_child_demand_gt_routes (m d : Nat) (h : m < d) :
+    directTopDistsCounted m d true = ([], 0) := by
+  have hnot : ¬ d ≤ m := by omega
+  simp [directTopDistsCounted, directTopDists, hnot]
+
+/-- Deep node with `m = 0` and `d > 0`: repeatedly tries `k = 0`, making `d + 1` calls and emitting `0` distributions. -/
+theorem deep_zero_routes_pos_demand (d : Nat) (hd : 0 < d) :
+    directTopDistsCounted 0 d false = ([], d + 1) := by
+  have haux : ∀ j b : Nat, 0 < b →
+      enumTopDistsAux j 0 b = [] ∧ enumTopDistsCalls j 0 b = j + 1 := by
+    intro j
+    induction j with
+    | zero =>
+      intro b hb
+      have hne : b ≠ 0 := by omega
+      exact ⟨by simp [enumTopDistsAux, hne], rfl⟩
+    | succ j ih =>
+      intro b hb
+      obtain ⟨h1, h2⟩ := ih b hb
+      exact ⟨by simp [enumTopDistsAux, h1], by simp [enumTopDistsCalls, h2, Nat.add_comm]⟩
+  obtain ⟨h1, h2⟩ := haux d d hd
+  exact Prod.ext (by simp [directTopDists, h1]) (by simp [h2])
+
+/-- Deep node with `d = 0`: enters once and emits exactly one distribution, including when `m = 0`. -/
+theorem deep_zero_demand (m : Nat) :
+    directTopDistsCounted m 0 false = ([addDist 0 m []], 1) ∧
+      directTopDistsCounted 0 0 false = ([[]], 1) :=
+  ⟨rfl, rfl⟩
+
+/-- Deep node with `m = d = 2`: `7` auxiliary calls and exact ordered output `[[(1, 2)], [(2, 1), (0, 1)]]`. -/
+theorem deep_two_two :
+    directTopDistsCounted 2 2 false = ([[(1, 2)], [(2, 1), (0, 1)]], 7) ∧
+      7 ≤ Nat.choose (2 + 2 + 1) 2 := by
+  decide +kernel
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+/-- Compatible deep failure on `pathFour`: both solvers record the same positive `seedAuxCalls = 4`. -/
+theorem deep_failure_pathFour :
+    let one := (solveOrbitOptCertSinglePassCounted pathFour ![0,1,0,1] ![0,0,0,1] 1).2.seedAuxCalls
+    let two := (solveOrbitOptCertCounted pathFour ![0,1,0,1] ![0,0,0,1] 1).2.seedAuxCalls
+    orbitRegion pathFour ![0,1,0,1] ![0,0,0,1] 1 = .emptyQ ∧
+      one = 4 ∧ two = 4 ∧ 0 < one := by
+  decide +kernel
+
+end SeedAuxRegressions
+
+#print axioms enumTopDistsCalls_le_searchLevels
+#print axioms enumTopDistsCalls_le_geom_sum
+#print axioms enumTopDistsCalls_le_seedBinomRec
+#print axioms seedBinomRec_eq_choose
+#print axioms enumTopDistsCalls_le_choose
+#print axioms seedAuxPassTotal_eq_univ_sum
+#print axioms orbitTableDirectCounted_seedAuxCalls
+#print axioms orbitTableSourcedCounted_seedAuxCalls
+#print axioms directRootTablesCounted_seedAuxCalls
+#print axioms sourcedRootTablesCounted_seedAuxCalls
+#print axioms solveOrbitOptCertSinglePassCounted_seedAuxCalls
+#print axioms solveOrbitOptCertCounted_seedAuxCalls
+#print axioms SeedAuxRegressions.terminal_j_zero
+#print axioms SeedAuxRegressions.root_child_zero_zero
+#print axioms SeedAuxRegressions.root_child_demand_gt_routes
+#print axioms SeedAuxRegressions.deep_zero_routes_pos_demand
+#print axioms SeedAuxRegressions.deep_zero_demand
+#print axioms SeedAuxRegressions.deep_two_two
+#print axioms SeedAuxRegressions.deep_failure_pathFour
 end UAVProof.TreeBudgetOrbitPrototype

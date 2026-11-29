@@ -1182,3 +1182,76 @@ No native timing or memory experiment was rerun because the measured execution
 path and timing definitions did not change. Issue #26 remains open; this combined
 source delivery does not close it or claim stronger/tighter bounds than those
 stated above.
+
+
+## Round 21 - Direct-seed generation cost (`seedAuxCalls`) and exact solver formulas (2026-11-29)
+
+Implemented on baseline `fe2b82c64457bdce59de1b41dbe9a23d39637fef` with a single local agent. All edits remain inside `verification/runs/2026-11-25-package-c-orbit/` (`TreeBudgetC4EntryStats.lean`, `TreeBudgetC4EntryCalls.lean`, `TreeBudgetC4PairedBench.lean`, `check_c4_forward.py`, and `RUN_RECORD.md`). Round 19's `ForwardField` preserves its exact 14 fields, and the uninstrumented timing entry points (`solveOrbitOptCert`, `solveOrbitOptCertSinglePass`) remain untouched.
+
+### Counted seed kernel, exact recurrence, and both universal upper bounds
+
+`TreeBudgetC4EntryStats.lean` defines:
+- `enumTopDistsCalls j r b`: exact invocation recurrence $C(0, r, b) = 1$, $C(j, r, b) = 1 + \sum_{k=0}^{\min(r, \lfloor b/j \rfloor)} C(j - 1, r - k, b - j k)$ ($j > 0$), counting every function entry including failed terminal leaves (`j = 0, b ≠ 0`).
+- `enumTopDistsAuxCounted` and `directTopDistsCounted`: single-traversal refinements returning `(distributions, seedAuxCalls)`, where root children (`isRootChild = true`) take the $O(1)$ shortcut with `0` auxiliary calls (even when $d > m$), and deeper vertices invoke `enumTopDistsAuxCounted d m d`.
+- Ordered erasure & recurrence theorems: `enumTopDistsAuxCounted_fst`, `enumTopDistsAuxCounted_snd`, `directTopDistsCounted_fst`, `directTopDistsCounted_snd`.
+- `EntryStats.seedAuxCalls : Nat := 0` (with `Add EntryStats`), recorded at the actual seed-generation sites in `nodeDirectMeasured` and `nodeSourcedMeasured`.
+
+`TreeBudgetC4EntryCalls.lean` proves **both** universal upper bounds on `enumTopDistsCalls`:
+1. **Geometric `searchLevels` bound**: `enumTopDistsCalls_le_searchLevels` ($C(j, r, b) \le \mathrm{searchLevels}(M + 1)(j + 1)$ for $r \le M$) and `enumTopDistsCalls_le_geom_sum` ($C(j, r, b) \le \sum_{t=0}^{j} (r + 1)^t$).
+2. **Tight binomial bound (completed in Lean)**: `enumTopDistsCalls_le_seedBinomRec`, `seedBinomRec_eq_choose`, and `enumTopDistsCalls_le_choose`:
+   $$C(j, r, b) \le \binom{r + j + 1}{j}.$$
+
+### Exact subtree, root-forest, and two-solver branch formulas
+
+Let `deepVertices R := Finset.univ.filter (fun v => v ≠ R.root ∧ R.parent v ≠ R.root)` and
+$$S(R, H, m) = \texttt{seedAuxPassTotal R H m} = \sum_{v \in \texttt{deepVertices } R} C(H(v), m, H(v)),$$
+which depends only on `(R, H, m)` and is independent of edge fees `s`.
+- `orbitTableDirectCounted_seedAuxCalls` and `orbitTableSourcedCounted_seedAuxCalls` prove the exact subtree sum for every non-root vertex `v ≠ R.root`.
+- `directRootTablesCounted_seedAuxCalls` and `sourcedRootTablesCounted_seedAuxCalls` prove that one complete root-child forest pass incurs `seedAuxPassTotal R H m` auxiliary calls.
+- `solveOrbitOptCertSinglePassCounted_seedAuxCalls` and `solveOrbitOptCertCounted_seedAuxCalls` prove the exact three-regime formulas on the real counted solvers:
+  - Root mass mismatch (`((childrenList R R.root).map H).sum ≠ m`): single-pass `0`, two-pass `0`.
+  - Compatible root, `orbitRegion = .emptyQ`: single-pass `S`, two-pass `S`.
+  - Compatible root, `orbitRegion = .allQ` or `.lower q`: single-pass `S`, two-pass `2 * S`.
+
+Seven kernel regressions in `SeedAuxRegressions` verify: `terminal_j_zero` (`j = 0, b = 0` vs `b + 1`), `root_child_zero_zero` (`([[]], 0)`), `root_child_demand_gt_routes` (`([], 0)` for all `m < d`), `deep_zero_routes_pos_demand` (`([], d + 1)` for all `d > 0`), `deep_zero_demand` (`([addDist 0 m []], 1)`, including `m = 0`), `deep_two_two` (`([[(1, 2)], [(2, 1), (0, 1)]], 7)` with `7 ≤ Nat.choose 5 2`), and `deep_failure_pathFour` (`emptyQ` with both solvers recording positive `seedAuxCalls = 4`).
+
+### Targeted Lean compilation and axiom audit
+
+Executed in native Windows PowerShell with pinned `leanprover/lean4:v4.30.0-rc2`:
+
+```powershell
+$project = 'G:/lean666/jsp_001022_extension'
+$orbit = "$project/verification/runs/2026-11-25-package-c-orbit"
+$s = 'C:/Users/pinkl/.gemini/antigravity/brain/b99e5d40-8113-49df-98f3-1913259abb90/scratch/lean_merged'
+Set-Location -LiteralPath $project
+$env:LEAN_PATH = $orbit
+& C:/Users/pinkl/.elan/bin/lake.exe env lean -o "$orbit/TreeBudgetC4EntryStats.olean" "$orbit/TreeBudgetC4EntryStats.lean"
+& C:/Users/pinkl/.elan/bin/lake.exe env lean -o "$orbit/TreeBudgetC4EntryCalls.olean" "$orbit/TreeBudgetC4EntryCalls.lean"
+$env:LEAN_PATH = "$orbit;$s"
+& C:/Users/pinkl/.elan/bin/lake.exe env lean -o "$orbit/TreeBudgetC4PairedBench.olean" "$orbit/TreeBudgetC4PairedBench.lean"
+```
+
+All three targeted builds completed with **`EXIT_CODE=0`**, **zero compiler/linter warnings**, and no `sorry` or `admit`. Every printed `#print axioms` audit (`6` in `TreeBudgetC4EntryStats.lean`, `81` in `TreeBudgetC4EntryCalls.lean` including all `19` new Round 21 theorems, and `2` in `TreeBudgetC4PairedBench.lean`) is a subset of `{propext, Classical.choice, Quot.sound}`.
+
+### Ten-case Lean + Python `seedAuxCalls` verification, negative control, and 175-case regression
+
+`TreeBudgetC4PairedBench.lean` emits `"seedAuxCalls"` in `statsJson`. `check_c4_forward.py` adds `--seed-calls` (with optional `--lean-stats` and `--inject-omit-failed-seed-leaf`), wrapping `oracle.enum_top_dists_aux` at its live entry (restored in `finally`) and cross-checking against $S(R, H, m)$, the binomial and geometric bounds, and fresh Lean `stats` JSON output while keeping default, `--search-bounds`, and Round 18 `--paired-results` archive modes passing.
+
+| Input | Regime | `seedsRaw` (one / two) | `seedAuxCalls` one (Lean / Hook / Expected) | `seedAuxCalls` two (Lean / Hook / Expected) | Per-pass binomial bound | Per-pass geometric bound |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `depot_only_m0` | feasible (`allQ`) | 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 | 0 |
+| `two_leaves_neg_m2` | feasible (`lower`) | 2 / 4 | 0 / 0 / 0 | 0 / 0 / 0 | 0 | 0 |
+| `root_mismatch` | `root_mismatch` | 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 | 0 |
+| `hub_order_10_3_m2` | feasible (`lower`) | 4 / 8 | 7 / 7 / 7 | 14 / 14 / 14 | 9 | 9 |
+| `hub_order_3_10_m2` | feasible (`lower`) | 4 / 8 | 7 / 7 / 7 | 14 / 14 / 14 | 9 | 9 |
+| `dup_rich_uniform_m4` | feasible (`lower`) | 7 / 14 | 21 / 21 / 21 | 42 / 42 / 42 | 63 | 93 |
+| `distinct_prime_m4` | feasible (`lower`) | 7 / 14 | 21 / 21 / 21 | 42 / 42 / 42 | 63 | 93 |
+| `signed_path_m2` | feasible (`lower`) | 4 / 8 | 10 / 10 / 10 | 20 / 20 / 20 | 14 | 17 |
+| `deep_infeasible_hub` | `compatible_empty` | 9 / 9 | 25 / 25 / 25 | 25 / 25 / 25 | 70 | 100 |
+| `join_collision_m3` | feasible (`lower`) | 8 / 16 | 27 / 27 / 27 | 54 / 54 / 54 | 71 | 171 |
+
+- **175-case independent oracle** (`python check_package_c_oracle.py`): `EXIT_CODE=0` (`ALL CHECKS PASSED in 0.08s`).
+- **Round 18 archive compatibility** (`python check_c4_forward.py --paired-results ... --search-bounds`): `EXIT_CODE=0` (`PASS | 10/10 cases`).
+- **Round 21 Lean + Python check** (`python check_c4_forward.py --seed-calls --search-bounds --lean-stats ...`): `EXIT_CODE=0` (`PASS | 10/10 cases`).
+- **Intentional negative control** (`--seed-calls --inject-omit-failed-seed-leaf`, omitting `+1` on failed terminal leaves `j = 0, b ≠ 0`): localized mismatches by case name, field (`seedAuxCalls[one]` / `seedAuxCalls[two]`), expected vs actual (e.g. `hub_order_10_3_m2: expected=7, actual=5`, `deep_infeasible_hub: expected=25, actual=18`), and exited with `EXIT_CODE=1`. Running `--seed-calls` under Python `-O` was rejected with `EXIT_CODE=2`.
+- Raw JSON reports remain in local scratch; no timing or memory benchmark was rerun because the uninstrumented execution paths are unchanged. Issue #26 remains open.

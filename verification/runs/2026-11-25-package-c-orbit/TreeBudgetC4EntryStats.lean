@@ -8,11 +8,68 @@ namespace UAVProof.TreeBudgetOrbitPrototype
 open UAVProof.TreeFlowExistence UAVProof.TreeBudgetRow UAVProof.TreeBudgetCertificate
 open UAVProof.TreeBudgetSubtreeState UAVProof.TreeBudgetSubtreeExecutable
 
+/-- Exact recursive invocation count of `enumTopDistsAux`, including failed leaves. -/
+def enumTopDistsCalls : Nat → Nat → Nat → Nat
+  | 0, _, _ => 1
+  | j + 1, r, b =>
+    let hi := min r (b / (j + 1))
+    1 + ((List.range (hi + 1)).map fun k =>
+      enumTopDistsCalls j (r - k) (b - (j + 1) * k)).sum
+
+/-- Single-pass counted refinement of `enumTopDistsAux`: returns `(distributions, calls)`. -/
+def enumTopDistsAuxCounted : Nat → Nat → Nat → List TopDist × Nat
+  | 0, r, b =>
+    (if b = 0 then [addDist 0 r []] else [], 1)
+  | j + 1, r, b =>
+    let hi := min r (b / (j + 1))
+    let chunks := (List.range (hi + 1)).map fun k =>
+      let child := enumTopDistsAuxCounted j (r - k) (b - (j + 1) * k)
+      (child.1.map (addDist (j + 1) k), child.2)
+    (chunks.flatMap Prod.fst, 1 + (chunks.map Prod.snd).sum)
+
+/-- Single-pass counted refinement of `directTopDists`: root children bypass `enumTopDistsAux`
+(`0` auxiliary calls, even when `d > m`), while deeper nodes invoke `enumTopDistsAuxCounted`. -/
+def directTopDistsCounted (m d : Nat) (isRootChild : Bool) : List TopDist × Nat :=
+  if isRootChild then (directTopDists m d true, 0)
+  else enumTopDistsAuxCounted d m d
+
+@[simp] theorem enumTopDistsAuxCounted_fst (j r b : Nat) :
+    (enumTopDistsAuxCounted j r b).1 = enumTopDistsAux j r b := by
+  induction j generalizing r b with
+  | zero => rfl
+  | succ j ih =>
+    simp only [enumTopDistsAuxCounted, enumTopDistsAux, List.flatMap_map]
+    congr 1
+    funext k
+    rw [ih]
+
+@[simp] theorem enumTopDistsAuxCounted_snd (j r b : Nat) :
+    (enumTopDistsAuxCounted j r b).2 = enumTopDistsCalls j r b := by
+  induction j generalizing r b with
+  | zero => rfl
+  | succ j ih =>
+    simp only [enumTopDistsAuxCounted, enumTopDistsCalls, List.map_map, Function.comp_def]
+    congr 1
+    congr 1
+    apply List.map_congr_left
+    intro k _
+    exact ih (r - k) (b - (j + 1) * k)
+
+@[simp] theorem directTopDistsCounted_fst (m d : Nat) (isRootChild : Bool) :
+    (directTopDistsCounted m d isRootChild).1 = directTopDists m d isRootChild := by
+  cases isRootChild <;> simp [directTopDistsCounted, directTopDists]
+
+@[simp] theorem directTopDistsCounted_snd (m d : Nat) (isRootChild : Bool) :
+    (directTopDistsCounted m d isRootChild).2 =
+      if isRootChild then 0 else enumTopDistsCalls d m d := by
+  cases isRootChild <;> simp [directTopDistsCounted]
+
 structure EntryStats where
   rootDirectCalls : Nat := 0
   rootSourcedCalls : Nat := 0
   nodeDirectCalls : Nat := 0
   nodeSourcedCalls : Nat := 0
+  seedAuxCalls : Nat := 0
   seedsRaw : Nat := 0
   seedsUnique : Nat := 0
   enumeration : EnumStats := 0
@@ -42,6 +99,7 @@ instance : Add EntryStats := ⟨fun a b => {
   rootSourcedCalls := a.rootSourcedCalls + b.rootSourcedCalls
   nodeDirectCalls := a.nodeDirectCalls + b.nodeDirectCalls
   nodeSourcedCalls := a.nodeSourcedCalls + b.nodeSourcedCalls
+  seedAuxCalls := a.seedAuxCalls + b.seedAuxCalls
   seedsRaw := a.seedsRaw + b.seedsRaw
   seedsUnique := a.seedsUnique + b.seedsUnique
   enumeration := a.enumeration + b.enumeration
@@ -147,19 +205,21 @@ def advanceSourcedMeasured {N : Nat} (prev child : List (SourcedHist N)) :
 
 def nodeDirectMeasured (m d : Nat) (rootChild : Bool) (w : ℚ)
     (children : List (List HistEntries)) : List HistEntries × EntryStats :=
-  let raw := (directTopDists m d rootChild).map (distToHistEntries w)
+  let dists := directTopDistsCounted m d rootChild
+  let raw := dists.1.map (distToHistEntries w)
   let seeds := dedupHistCounted raw
   let out := foldStats advanceDirectMeasured children seeds.1
-  (out.1, { seedsRaw := raw.length, seedsUnique := seeds.1.length
+  (out.1, { seedAuxCalls := dists.2, seedsRaw := raw.length, seedsUnique := seeds.1.length
             canonComps := seeds.2.2, dedupProbes := seeds.2.1.wholeKeyProbes } + out.2)
 
 def nodeSourcedMeasured {N : Nat} (v : Fin N) (m d : Nat) (rootChild : Bool) (w : ℚ)
     (children : List (List (SourcedHist N))) : List (SourcedHist N) × EntryStats :=
-  let raw := (directTopDists m d rootChild).map fun dist =>
+  let dists := directTopDistsCounted m d rootChild
+  let raw := dists.1.map fun dist =>
     (⟨distToHistEntries w dist, .seed v dist⟩ : SourcedHist N)
   let seeds := dedupSourcedCounted raw
   let out := foldStats advanceSourcedMeasured children seeds.1
-  (out.1, { seedsRaw := raw.length, seedsUnique := seeds.1.length
+  (out.1, { seedAuxCalls := dists.2, seedsRaw := raw.length, seedsUnique := seeds.1.length
             canonComps := seeds.2.2, dedupProbes := seeds.2.1.wholeKeyProbes
             sourcedNodesCreated := raw.length } + out.2)
 
@@ -331,6 +391,10 @@ theorem solveOrbitOptCertCounted_fst {N : Nat} (R : RootedTree (Fin N))
     cases reg <;> simp [finishMeasured, ha]
   · rfl
 
+#print axioms enumTopDistsAuxCounted_fst
+#print axioms enumTopDistsAuxCounted_snd
+#print axioms directTopDistsCounted_fst
+#print axioms directTopDistsCounted_snd
 #print axioms solveOrbitOptCertCounted_fst
 #print axioms solveOrbitOptCertSinglePassCounted_fst
 end UAVProof.TreeBudgetOrbitPrototype

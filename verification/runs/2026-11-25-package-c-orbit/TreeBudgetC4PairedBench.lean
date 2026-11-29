@@ -34,6 +34,7 @@ def natField (key : String) (n : Nat) : String × Json := (key, toJson n)
 def statsJson (st : EntryStats) : Json := Json.mkObj [
   natField "rootDirectCalls" st.rootDirectCalls, natField "rootSourcedCalls" st.rootSourcedCalls,
   natField "nodeDirectCalls" st.nodeDirectCalls, natField "nodeSourcedCalls" st.nodeSourcedCalls,
+  natField "seedAuxCalls" st.seedAuxCalls,
   natField "seedsRaw" st.seedsRaw, natField "seedsUnique" st.seedsUnique,
   natField "pairCalls" st.enumeration.pairCalls, natField "tableCalls" st.enumeration.tableCalls,
   natField "tableBranches" st.enumeration.tableBranches,
