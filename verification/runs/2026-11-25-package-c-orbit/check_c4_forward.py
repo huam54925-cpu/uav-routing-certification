@@ -245,7 +245,51 @@ def seed_aux_regressions():
     }
 
 
-def check_seed_calls(name, tree, demands, fees, mass, regime, lean_entry=None, omit_failed_leaf=False):
+def load_lean_cases(raw):
+    """Read native stats as JSONL, a single record, or a case-keyed JSON object."""
+    text = raw.decode("utf-8-sig")
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError as exc:
+        if exc.msg != "Extra data":
+            raise
+        cases = {}
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            if not isinstance(record, dict) or not isinstance(record.get("case"), str):
+                raise ValueError("Lean JSONL record needs a case name")
+            name = record["case"]
+            if name in cases:
+                raise ValueError(f"duplicate Lean JSONL case: {name}")
+            cases[name] = record
+        return cases
+    if not isinstance(doc, dict):
+        raise ValueError("expected a Lean stats object")
+    if "case" in doc:
+        return {doc["case"]: doc}
+    cases = doc.get("cases", doc)
+    if not isinstance(cases, dict):
+        raise ValueError("Lean cases must be a case-keyed object")
+    return cases
+
+
+def lean_seed_pair(cases, name):
+    record = cases[name]
+    if not isinstance(record, dict) or record.get("case", name) != name:
+        raise ValueError("invalid or mislabeled Lean case record")
+    pair = {}
+    for mode in ("one", "two"):
+        stats = record.get(mode)
+        value = stats.get("seedAuxCalls") if isinstance(stats, dict) else None
+        if type(value) is not int or value < 0:
+            raise ValueError(f"Lean {mode}.seedAuxCalls must be a nonnegative integer")
+        pair[mode] = value
+    return pair
+
+
+def check_seed_calls(name, tree, demands, fees, mass, regime, lean_pair=None, omit_failed_leaf=False):
     """Verify seedAuxCalls via live hook, exact recurrence S(R,H,m), universal bounds, and optional Lean JSON."""
     frac_fees = list(map(Fraction, fees))
     deep_vertices = [
@@ -297,21 +341,11 @@ def check_seed_calls(name, tree, demands, fees, mass, regime, lean_entry=None, o
             f"seedAuxCalls[two] python_hook mismatch: expected={exp_two}, actual={hook_two}"
         )
 
-    lean_pair = None
-    if lean_entry is not None:
-        if "seedAuxCalls" not in lean_entry["one"] or "seedAuxCalls" not in lean_entry["two"]:
-            errors.append("seedAuxCalls missing in Lean stats JSON")
-        else:
-            lean_one = lean_entry["one"]["seedAuxCalls"]
-            lean_two = lean_entry["two"]["seedAuxCalls"]
-            lean_pair = {"one": lean_one, "two": lean_two}
-            if lean_one != exp_one:
+    if lean_pair is not None:
+        for mode, expected in (("one", exp_one), ("two", exp_two)):
+            if lean_pair[mode] != expected:
                 errors.append(
-                    f"seedAuxCalls[one] lean mismatch: expected={exp_one}, actual={lean_one}"
-                )
-            if lean_two != exp_two:
-                errors.append(
-                    f"seedAuxCalls[two] lean mismatch: expected={exp_two}, actual={lean_two}"
+                    f"seedAuxCalls[{mode}] lean mismatch: expected={expected}, actual={lean_pair[mode]}"
                 )
 
     info = {
@@ -355,6 +389,8 @@ def main():
     parser.add_argument("--inject-omit-failed-seed-leaf", action="store_true",
                         help="negative control: omit +1 on failed j=0, b!=0 seed leaf to verify non-zero failure localization")
     args = parser.parse_args()
+    if not args.seed_calls and (args.lean_stats or args.inject_omit_failed_seed_leaf):
+        parser.error("--lean-stats and --inject-omit-failed-seed-leaf require --seed-calls")
     if args.paired_results and args.output.resolve() == args.paired_results.resolve():
         parser.error("choose a report path different from the input archive")
     if args.lean_stats and args.output.resolve() == args.lean_stats.resolve():
@@ -384,13 +420,7 @@ def main():
         if args.lean_stats:
             lean_raw = args.lean_stats.read_bytes()
             report["lean_stats_sha256"] = hashlib.sha256(lean_raw).hexdigest()
-            text = lean_raw.decode("utf-8-sig").strip()
-            if text.startswith("{") and "\n" in text:
-                lean_cases = {obj["case"]: obj for line in text.splitlines()
-                              if line.strip() for obj in (json.loads(line),)}
-            else:
-                parsed_lean = json.loads(text)
-                lean_cases = parsed_lean.get("cases", parsed_lean)
+            lean_cases = load_lean_cases(lean_raw)
         if args.paired_results:
             data = args.paired_results.read_bytes()
             report["archive_sha256"] = hashlib.sha256(data).hexdigest()
@@ -407,10 +437,10 @@ def main():
                 if args.search_bounds:
                     result["search_bounds"] = check_search_bounds(tree, demands, fees, mass, result)
                 if args.seed_calls:
-                    lean_entry = None if lean_cases is None else lean_cases[name]
+                    lean_pair = None if lean_cases is None else lean_seed_pair(lean_cases, name)
                     seed_res = check_seed_calls(
                         name, tree, demands, fees, mass, result["regime"],
-                        lean_entry=lean_entry,
+                        lean_pair=lean_pair,
                         omit_failed_leaf=args.inject_omit_failed_seed_leaf)
                     result["seed_calls"] = seed_res
                     for err in seed_res["errors"]:
