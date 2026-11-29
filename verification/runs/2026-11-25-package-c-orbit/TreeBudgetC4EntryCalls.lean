@@ -207,3 +207,822 @@ theorem solveOrbitOptCertCounted_calls {N : Nat} (R : RootedTree (Fin N))
 #print axioms solveOrbitOptCertSinglePassCounted_calls
 #print axioms solveOrbitOptCertCounted_calls
 end UAVProof.TreeBudgetOrbitPrototype
+
+
+/-!
+Round 19: equality of the fourteen common forward counters.
+This module only adds observations and proofs; the measured executors are unchanged.
+All statements concern the actual counted executions, including work before failure.
+-/
+namespace UAVProof.TreeBudgetOrbitPrototype
+open UAVProof.TreeFlowExistence UAVProof.TreeBudgetSubtreeState UAVProof.TreeBudgetSubtreeExecutable
+set_option autoImplicit false
+
+/-- Exactly the fields selected by `check_c4_forward.py`. -/
+inductive ForwardField where
+  | seedsRaw | seedsUnique | pairCalls | tableCalls | tableBranches
+  | rowEnumStarts | rowCalls | rowBranches | tablesEmitted
+  | rawA | pairUniqueB | prefixUniqueD | canonComps | dedupProbes
+  deriving DecidableEq, Repr
+
+def forwardCounts (st : EntryStats) : ForwardField → Nat
+  | .seedsRaw => st.seedsRaw
+  | .seedsUnique => st.seedsUnique
+  | .pairCalls => st.enumeration.pairCalls
+  | .tableCalls => st.enumeration.tableCalls
+  | .tableBranches => st.enumeration.tableBranches
+  | .rowEnumStarts => st.enumeration.rowEnumStarts
+  | .rowCalls => st.enumeration.rowCalls
+  | .rowBranches => st.enumeration.rowBranches
+  | .tablesEmitted => st.enumeration.tablesEmitted
+  | .rawA => st.rawA
+  | .pairUniqueB => st.pairUniqueB
+  | .prefixUniqueD => st.prefixUniqueD
+  | .canonComps => st.canonComps
+  | .dedupProbes => st.dedupProbes
+
+@[simp] theorem forwardCounts_zero : forwardCounts 0 = 0 := by
+  funext f; cases f <;> rfl
+
+@[simp] theorem forwardCounts_add (a b : EntryStats) :
+    forwardCounts (a + b) = forwardCounts a + forwardCounts b := by
+  funext f; cases f <;> rfl
+
+/-- Observe ordered data and forward work, forgetting provenance-only work. -/
+def forwardView {α β : Type*} (f : α → β) (run : α × EntryStats) :
+    β × (ForwardField → Nat) := (f run.1, forwardCounts run.2)
+
+theorem collectStats_forward {α : Type*} (xs : List (α × EntryStats)) :
+    forwardCounts (collectStats xs).2 = (xs.map fun x => forwardCounts x.2).sum := by
+  induction xs with
+  | nil => exact forwardCounts_zero
+  | cons x xs ih => simp only [collectStats, forwardCounts_add, List.map_cons, List.sum_cons, ih]
+
+theorem collectStats_forward_congr {α β : Type*} (f : α → β)
+    (xs : List (α × EntryStats)) (ys : List (β × EntryStats))
+    (h : xs.map (forwardView f) = ys.map (forwardView id)) :
+    forwardView (List.map f) (collectStats xs) = forwardView id (collectStats ys) := by
+  apply Prod.ext
+  · have hh := congrArg (List.map Prod.fst) h
+    simpa only [List.map_map, forwardView, collectStats_fst, Function.comp_def, id_eq] using hh
+  · have hh := congrArg (fun zs => (zs.map Prod.snd).sum) h
+    simpa only [List.map_map, forwardView, collectStats_forward, Function.comp_def] using hh
+
+theorem dedupSourcedCounted_map_hist {N : Nat} (xs : List (SourcedHist N)) :
+    (dedupSourcedCounted xs).1.map SourcedHist.hist =
+      (dedupHistCounted (xs.map SourcedHist.hist)).1 :=
+  (dedupByCountedKey_map SourcedHist.hist canonCounted xs).1
+
+theorem dedupSourcedCounted_length {N : Nat} (xs : List (SourcedHist N)) :
+    (dedupSourcedCounted xs).1.length = (dedupHistCounted (xs.map SourcedHist.hist)).1.length := by
+  simpa only [List.length_map] using congrArg List.length (dedupSourcedCounted_map_hist xs)
+
+/-- Single candidate pair: both layers see the same table list, keys and comparisons. -/
+theorem joinSourcedMeasured_forward {N : Nat} (p c : SourcedHist N) :
+    forwardView (List.map SourcedHist.hist) (joinSourcedMeasured p c) =
+      forwardView id (joinDirectMeasured p.hist c.hist) := by
+  apply Prod.ext
+  · simpa only [forwardView, joinSourcedMeasured_fst, joinDirectMeasured_fst, id_eq] using
+      histJoinSourced_map_hist p c
+  · unfold forwardView joinSourcedMeasured joinDirectMeasured
+    dsimp only
+    rw [dedupSourcedCounted_length, dedupSourcedCounted_snd_eq_hist]
+    simp only [List.map_map, Function.comp_def]
+    funext f
+    cases f <;> simp [forwardCounts]
+
+/-- One child-prefix step includes inner and outer stable deduplication. -/
+theorem advanceSourcedMeasured_forward {N : Nat} (prev child : List (SourcedHist N)) :
+    forwardView (List.map SourcedHist.hist) (advanceSourcedMeasured prev child) =
+      forwardView id (advanceDirectMeasured (prev.map SourcedHist.hist) (child.map SourcedHist.hist)) := by
+  let ps := prev.flatMap fun p => child.map fun c => joinSourcedMeasured p c
+  let pd := (prev.map SourcedHist.hist).flatMap fun p =>
+    (child.map SourcedHist.hist).map fun c => joinDirectMeasured p c
+  have hp : ps.map (forwardView (List.map SourcedHist.hist)) = pd.map (forwardView id) := by
+    simp only [ps, pd, List.map_flatMap, List.flatMap_map, List.map_map, Function.comp_def,
+      joinSourcedMeasured_forward]
+  have hc := collectStats_forward_congr (List.map SourcedHist.hist) ps pd hp
+  have hflat : (collectStats ps).1.flatten.map SourcedHist.hist = (collectStats pd).1.flatten := by
+    have hh := congrArg (fun x => x.1.flatten) hc
+    simpa only [forwardView, List.flatten_eq_flatMap, List.flatMap_map, List.map_flatMap,
+      Function.comp_def, id_eq] using hh
+  have hd := dedupSourcedCounted_snd_eq_hist (collectStats ps).1.flatten
+  rw [hflat] at hd
+  have hl := dedupSourcedCounted_length (collectStats ps).1.flatten
+  rw [hflat] at hl
+  apply Prod.ext
+  · simpa only [forwardView, advanceSourcedMeasured_fst, advanceDirectMeasured_fst, id_eq] using
+      advanceSourced_map_hist prev child
+  · change forwardCounts ((collectStats ps).2 + _) = forwardCounts ((collectStats pd).2 + _)
+    rw [forwardCounts_add, forwardCounts_add]
+    have hs := congrArg Prod.snd hc
+    change forwardCounts (collectStats ps).2 = forwardCounts (collectStats pd).2 at hs
+    rw [hs]
+    congr 1
+    funext f
+    cases f <;> simp only [forwardCounts] <;> first
+      | rfl
+      | exact hl
+      | exact congrArg Prod.snd hd
+      | exact congrArg (fun x => x.1.wholeKeyProbes) hd
+
+/-- Arbitrary prefix length, including an empty child table or empty prefix. -/
+theorem foldStats_forward {N : Nat} (children : List (List (SourcedHist N)))
+    (seeds : List (SourcedHist N)) :
+    forwardView (List.map SourcedHist.hist) (foldStats advanceSourcedMeasured children seeds) =
+      forwardView id (foldStats advanceDirectMeasured (children.map (List.map SourcedHist.hist))
+        (seeds.map SourcedHist.hist)) := by
+  induction children generalizing seeds with
+  | nil => rfl
+  | cons child rest ih =>
+    have hs := advanceSourcedMeasured_forward seeds child
+    have hv := congrArg Prod.fst hs
+    have hw := congrArg Prod.snd hs
+    change (advanceSourcedMeasured seeds child).1.map SourcedHist.hist =
+      (advanceDirectMeasured (seeds.map SourcedHist.hist) (child.map SourcedHist.hist)).1 at hv
+    have hr := ih (advanceSourcedMeasured seeds child).1
+    simp only [forwardView] at hs hw hr
+    rw [hv] at hr
+    apply Prod.ext
+    · have hh := congrArg Prod.fst hr
+      exact hh
+    · simpa only [forwardView, foldStats, List.map_cons, forwardCounts_add] using
+        congrArg₂ (· + ·) hw (congrArg Prod.snd hr)
+
+/-- Node seeds and all child-prefix transitions have equal forward work. -/
+theorem nodeSourcedMeasured_forward {N : Nat} (v : Fin N) (m d : Nat) (b : Bool) (w : ℚ)
+    (children : List (List (SourcedHist N))) :
+    forwardView (List.map SourcedHist.hist) (nodeSourcedMeasured v m d b w children) =
+      forwardView id (nodeDirectMeasured m d b w (children.map (List.map SourcedHist.hist))) := by
+  let raw := (directTopDists m d b).map fun dist =>
+    (⟨distToHistEntries w dist, .seed v dist⟩ : SourcedHist N)
+  have hs := dedupSourcedCounted_map_hist raw
+  have hd := dedupSourcedCounted_snd_eq_hist raw
+  have hl := dedupSourcedCounted_length raw
+  have hr := foldStats_forward children (dedupSourcedCounted raw).1
+  change ((foldStats advanceSourcedMeasured children (dedupSourcedCounted raw).1).1.map _,
+    forwardCounts (foldStats advanceSourcedMeasured children (dedupSourcedCounted raw).1).2) = _ at hr
+  simp only [forwardView, id_eq] at hr
+  rw [hs] at hr
+  simp only [raw, List.map_map, Function.comp_def] at hs hd hl hr
+  have hdata := congrArg Prod.fst hr
+  have hstats := congrArg Prod.snd hr
+  dsimp only at hdata hstats
+  apply Prod.ext
+  · exact hdata
+  · unfold forwardView nodeSourcedMeasured nodeDirectMeasured
+    dsimp only
+    rw [forwardCounts_add, forwardCounts_add, hstats]
+    congr 1
+    funext f
+    cases f <;> simp only [forwardCounts, List.length_map] <;> first
+      | rfl
+      | exact hl
+      | exact congrArg Prod.snd hd
+      | exact congrArg (fun x => x.1.wholeKeyProbes) hd
+
+theorem orbitTableSourcedCounted_forward {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) :
+    forwardView (List.map SourcedHist.hist) (orbitTableSourcedCounted R H s m v) =
+      forwardView id (orbitTableDirectCounted R H s m v) := by
+  let cs := (childrenList R v).attach.map fun u => orbitTableSourcedCounted R H s m u.val
+  let cd := (childrenList R v).attach.map fun u => orbitTableDirectCounted R H s m u.val
+  have hc := collectStats_forward_congr (List.map SourcedHist.hist) cs cd (by
+    simp only [cs, cd, List.map_map, Function.comp_def]
+    apply List.map_congr_left
+    intro u _
+    exact orbitTableSourcedCounted_forward R H s m u.val)
+  have hv := congrArg Prod.fst hc
+  change (collectStats cs).1.map (List.map SourcedHist.hist) = (collectStats cd).1 at hv
+  have hn := nodeSourcedMeasured_forward v m (H v) (decide (R.parent v = R.root))
+    (linearWeight R s v) (collectStats cs).1
+  simp only [forwardView, id_eq] at hn
+  rw [hv] at hn
+  have hdata := congrArg Prod.fst hn
+  have hstats := congrArg Prod.snd hn
+  dsimp only at hdata hstats
+  rw [orbitTableSourcedCounted, orbitTableDirectCounted]
+  apply Prod.ext
+  · exact hdata
+  · change forwardCounts (_ + (collectStats cs).2 + _) =
+      forwardCounts (_ + (collectStats cd).2 + _)
+    simp only [forwardCounts_add]
+    rw [show forwardCounts (collectStats cs).2 = forwardCounts (collectStats cd).2 from
+      congrArg Prod.snd hc, hstats]
+    congr 2
+termination_by R.rank v
+decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+/-- Replaying or assembling a certificate does not add any of these fourteen fields. -/
+@[simp] theorem assembleMeasured_forward {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
+    (T : ℚ) (tables : List (Fin N × List (SourcedHist N))) :
+    forwardCounts (assembleMeasured R s T tables).2 = 0 := by
+  unfold assembleMeasured
+  cases assembleCertFromTablesCounted R s T tables <;>
+    funext f <;> cases f <;> rfl
+
+@[simp] theorem finishMeasured_forward {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
+    (tables : List (Fin N × List (SourcedHist N))) (reg : BudgetRegion) :
+    forwardCounts (finishMeasured R s tables reg).2 = 0 := by
+  cases reg <;> simp [finishMeasured]
+
+/-- A complete root-child forest preserves both ordered tables and forward work. -/
+theorem sourcedRootTablesCounted_forward {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    forwardView (List.map fun ut => ut.2.map SourcedHist.hist)
+        (sourcedRootTablesCounted R H s m) =
+      forwardView id (directRootTablesCounted R H s m) := by
+  apply collectStats_forward_congr
+  simp only [List.map_map, Function.comp_def]
+  apply List.map_congr_left
+  intro u _
+  have h := orbitTableSourcedCounted_forward R H s m u
+  have hd := congrArg Prod.fst h
+  have hs := congrArg Prod.snd h
+  dsimp only [forwardView] at hd hs ⊢
+  apply Prod.ext
+  · exact hd
+  · change forwardCounts (_ + _) = forwardCounts (_ + _)
+    rw [forwardCounts_add, forwardCounts_add, hs]
+    rfl
+
+/-- The shared cost of exactly one complete forward pass. -/
+def forwardPassCounts {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) : ForwardField → Nat :=
+  forwardCounts (directRootTablesCounted R H s m).2
+
+theorem solveOrbitOptCertSinglePassCounted_forward {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    forwardCounts (solveOrbitOptCertSinglePassCounted R H s m).2 =
+      if ((childrenList R R.root).map H).sum = m then forwardPassCounts R H s m else 0 := by
+  have hs := congrArg Prod.snd (sourcedRootTablesCounted_forward R H s m)
+  change forwardCounts (sourcedRootTablesCounted R H s m).2 = forwardPassCounts R H s m at hs
+  unfold solveOrbitOptCertSinglePassCounted
+  dsimp only
+  split_ifs <;> simp only [forwardCounts_add, finishMeasured_forward, add_zero,
+    hs, forwardCounts_zero]
+
+theorem solveOrbitOptCertCounted_forward {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    forwardCounts (solveOrbitOptCertCounted R H s m).2 =
+      if ((childrenList R R.root).map H).sum = m then
+        match orbitRegion R H s m with
+        | .emptyQ => forwardPassCounts R H s m
+        | .allQ | .lower _ => forwardPassCounts R H s m + forwardPassCounts R H s m
+      else 0 := by
+  have hs := congrArg Prod.snd (sourcedRootTablesCounted_forward R H s m)
+  change forwardCounts (sourcedRootTablesCounted R H s m).2 = forwardPassCounts R H s m at hs
+  unfold solveOrbitOptCertCounted orbitRegion
+  dsimp only
+  split_ifs with hm
+  · simp only [directRootTablesCounted_fst, List.foldl_map]
+    generalize (childrenList R R.root).foldl
+      (fun z u => interRegion z (branchRegion (orbitTableDirect R H s m u))) .allQ = reg
+    cases reg <;> simp only [forwardCounts_add, finishMeasured_forward, add_zero, hs,
+      forwardPassCounts]
+  · exact forwardCounts_zero
+
+/-- Root mass mismatch: every common field is zero in both actual executions. -/
+theorem forward_mass_mismatch {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat)
+    (hm : ((childrenList R R.root).map H).sum ≠ m) (f : ForwardField) :
+    forwardCounts (solveOrbitOptCertCounted R H s m).2 f = 0 ∧
+      forwardCounts (solveOrbitOptCertSinglePassCounted R H s m).2 f = 0 := by
+  simp only [solveOrbitOptCertCounted_forward, solveOrbitOptCertSinglePassCounted_forward,
+    if_neg hm, Pi.zero_apply, and_self]
+
+/-- Compatible but infeasible: the failed searches retain identical forward work. -/
+theorem forward_infeasible_equal {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat)
+    (hm : ((childrenList R R.root).map H).sum = m)
+    (hr : orbitRegion R H s m = .emptyQ) (f : ForwardField) :
+    forwardCounts (solveOrbitOptCertCounted R H s m).2 f =
+      forwardCounts (solveOrbitOptCertSinglePassCounted R H s m).2 f := by
+  rw [solveOrbitOptCertCounted_forward, solveOrbitOptCertSinglePassCounted_forward,
+    if_pos hm, if_pos hm, hr]
+
+/-- Feasible (`allQ` or `lower q`): each two-pass field is exactly twice the one-pass field. -/
+theorem forward_feasible_double {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat)
+    (hm : ((childrenList R R.root).map H).sum = m)
+    (hr : orbitRegion R H s m ≠ .emptyQ) (f : ForwardField) :
+    forwardCounts (solveOrbitOptCertCounted R H s m).2 f =
+      2 * forwardCounts (solveOrbitOptCertSinglePassCounted R H s m).2 f := by
+  rw [solveOrbitOptCertCounted_forward, solveOrbitOptCertSinglePassCounted_forward,
+    if_pos hm, if_pos hm]
+  cases he : orbitRegion R H s m with
+  | emptyQ => exact (hr he).elim
+  | allQ => simp only [Pi.add_apply, two_mul]
+  | lower q => simp only [Pi.add_apply, two_mul]
+
+/-- No root children means no forward work, even for the feasible empty certificate. -/
+theorem forward_no_children {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat)
+    (hc : childrenList R R.root = []) :
+    forwardCounts (solveOrbitOptCertCounted R H s m).2 = 0 ∧
+      forwardCounts (solveOrbitOptCertSinglePassCounted R H s m).2 = 0 := by
+  have hp : forwardPassCounts R H s m = 0 := by
+    simp [forwardPassCounts, directRootTablesCounted, hc, collectStats]
+  rw [solveOrbitOptCertCounted_forward, solveOrbitOptCertSinglePassCounted_forward]
+  cases orbitRegion R H s m <;> simp [hp]
+
+namespace ForwardRegressions
+open UAVProof.TreeBudgetBranchExamples UAVProof.TreeBudgetCheckerExamples
+open UAVProof.TreeBudgetExamples UAVProof.TreeFlowExamples
+
+theorem empty_root :
+    orbitRegion depotOnly ![0] ![0] 0 = .allQ ∧
+      forwardCounts (solveOrbitOptCertCounted depotOnly ![0] ![0] 0).2 = 0 ∧
+      forwardCounts (solveOrbitOptCertSinglePassCounted depotOnly ![0] ![0] 0).2 = 0 := by
+  exact ⟨by decide +kernel, forward_no_children _ _ _ _ (by decide +kernel)⟩
+
+theorem mismatch (f : ForwardField) :
+    forwardCounts (solveOrbitOptCertCounted centerThree ![1,0,1] ![-3,0,-2] 3).2 f = 0 ∧
+      forwardCounts (solveOrbitOptCertSinglePassCounted centerThree ![1,0,1] ![-3,0,-2] 3).2 f = 0 :=
+  forward_mass_mismatch _ _ _ _ (by decide +kernel) f
+
+/-- The unsuccessful forbidden-cell branch still performs the `n = 0` recursive call. -/
+theorem forbidden_pair :
+    let p : SourcedHist 1 := ⟨exForb_p, .seed 0 [(0, 1)]⟩
+    let c : SourcedHist 1 := ⟨exForb_c, .seed 0 [(1, 1)]⟩
+    let st := (joinSourcedMeasured p c).2
+    forwardView (List.map SourcedHist.hist) (joinSourcedMeasured p c) =
+      forwardView id (joinDirectMeasured p.hist c.hist) ∧
+    st.enumeration.tableCalls = 1 ∧ st.enumeration.rowCalls = 2 ∧
+      st.enumeration.rowBranches = 1 ∧ st.enumeration.tablesEmitted = 0 := by
+  refine ⟨joinSourcedMeasured_forward _ _, ?_⟩
+  decide +kernel
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem collision_pair :
+    let p : SourcedHist 1 := ⟨joinCollisionM3Left, .seed 0 []⟩
+    let c : SourcedHist 1 := ⟨joinCollisionM3Right, .seed 0 []⟩
+    let run := advanceSourcedMeasured [p] [c]
+    forwardView (List.map SourcedHist.hist) run =
+      forwardView id (advanceDirectMeasured [p.hist] [c.hist]) ∧
+      run.2.rawA = 6 ∧ run.2.pairUniqueB = 5 ∧ run.2.prefixUniqueD = 5 := by
+  refine ⟨advanceSourcedMeasured_forward _ _, ?_⟩
+  decide +kernel
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+/-- An ancestor of demand zero fails below a mass-compatible root, after positive work. -/
+theorem deep_failure_work :
+    orbitRegion pathFour ![0,1,0,1] ![0,0,0,1] 1 = .emptyQ ∧
+      0 < forwardCounts (solveOrbitOptCertSinglePassCounted pathFour
+        ![0,1,0,1] ![0,0,0,1] 1).2 .rowCalls := by
+  decide +kernel
+
+theorem deep_failure_equal (f : ForwardField) :
+    forwardCounts (solveOrbitOptCertCounted pathFour ![0,1,0,1] ![0,0,0,1] 1).2 f =
+      forwardCounts (solveOrbitOptCertSinglePassCounted pathFour ![0,1,0,1] ![0,0,0,1] 1).2 f :=
+  forward_infeasible_equal _ _ _ _ (by decide +kernel) deep_failure_work.1 f
+
+theorem feasible_negative_budget (f : ForwardField) :
+    forwardCounts (solveOrbitOptCertCounted centerThree ![1,0,1] ![-3,0,-2] 2).2 f =
+      2 * forwardCounts (solveOrbitOptCertSinglePassCounted centerThree ![1,0,1] ![-3,0,-2] 2).2 f :=
+  forward_feasible_double _ _ _ _ (by decide +kernel) (by decide +kernel) f
+
+end ForwardRegressions
+
+#print axioms forwardCounts_zero
+#print axioms forwardCounts_add
+#print axioms collectStats_forward
+#print axioms collectStats_forward_congr
+#print axioms dedupSourcedCounted_map_hist
+#print axioms dedupSourcedCounted_length
+#print axioms assembleMeasured_forward
+#print axioms finishMeasured_forward
+#print axioms joinSourcedMeasured_forward
+#print axioms advanceSourcedMeasured_forward
+#print axioms foldStats_forward
+#print axioms nodeSourcedMeasured_forward
+#print axioms orbitTableSourcedCounted_forward
+#print axioms sourcedRootTablesCounted_forward
+#print axioms solveOrbitOptCertSinglePassCounted_forward
+#print axioms solveOrbitOptCertCounted_forward
+#print axioms forward_mass_mismatch
+#print axioms forward_infeasible_equal
+#print axioms forward_feasible_double
+#print axioms forward_no_children
+#print axioms ForwardRegressions.empty_root
+#print axioms ForwardRegressions.mismatch
+#print axioms ForwardRegressions.forbidden_pair
+#print axioms ForwardRegressions.collision_pair
+#print axioms ForwardRegressions.deep_failure_work
+#print axioms ForwardRegressions.deep_failure_equal
+#print axioms ForwardRegressions.feasible_negative_budget
+end UAVProof.TreeBudgetOrbitPrototype
+
+
+/-! Round 20: bounds count recursive invocations, including unsuccessful leaves.
+Axis lengths below include zero-capacity axes. No runtime code is changed. -/
+namespace UAVProof.TreeBudgetOrbitPrototype
+open UAVProof.TreeFlowExistence UAVProof.TreeBudgetSubtreeState UAVProof.TreeBudgetSubtreeExecutable
+set_option autoImplicit false
+
+/-- Number of vertices in the first `depth` levels of a full `branch`-ary tree. -/
+def searchLevels (branch : Nat) : Nat → Nat
+  | 0 => 0
+  | depth + 1 => 1 + branch * searchLevels branch depth
+
+theorem searchLevels_step (q n : Nat) :
+    searchLevels q (n + 1) = searchLevels q n + q ^ n := by
+  induction n with
+  | zero => simp [searchLevels]
+  | succ n ih =>
+    change 1 + q * searchLevels q (n + 1) = (1 + q * searchLevels q n) + q ^ (n + 1)
+    rw [ih, pow_succ]
+    ring
+
+theorem searchLevels_eq_sum (q n : Nat) :
+    searchLevels q n = ((List.range n).map fun i => q ^ i).sum := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [searchLevels_step, List.range_succ, ih]
+
+theorem searchLevels_mono (q : Nat) : Monotone (searchLevels q) := by
+  apply monotone_nat_of_le_succ
+  intro n
+  rw [searchLevels_step]
+  omega
+
+theorem sum_map_le_length_mul {α : Type*} (xs : List α) (f : α → Nat) (B : Nat)
+    (h : ∀ x ∈ xs, f x ≤ B) : (xs.map f).sum ≤ xs.length * B := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    have hx := h x (by simp)
+    have hs := ih (fun y hy => h y (by simp [hy]))
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    nlinarith
+
+/-- One row search has at most `(M+1)^b` successful leaves and a full search-tree
+bound on calls. No compatibility or total-capacity assumption is needed. -/
+theorem rowChoices_search_bounds (M r : Nat) (cs : List (Bool × Nat)) (hr : r ≤ M) :
+    (rowChoices r cs).length ≤ (M + 1) ^ cs.length ∧
+      rowSearchCalls r cs ≤ searchLevels (M + 1) (cs.length + 1) := by
+  induction cs generalizing r with
+  | nil =>
+    simp only [rowChoices, rowSearchCalls, List.length_nil, pow_zero, searchLevels,
+      Nat.mul_zero, Nat.add_zero]
+    split_ifs <;> simp
+  | cons p cs ih =>
+    rcases p with ⟨ok, cap⟩
+    let hi := if ok then min r cap else 0
+    have hhi : hi ≤ M := by dsimp [hi]; split <;> omega
+    have hl := sum_map_le_length_mul (List.range (hi + 1))
+      (fun n => (rowChoices (r - n) cs).length) ((M + 1) ^ cs.length)
+      (fun n _ => (ih (r - n) (by omega)).1)
+    have hc := sum_map_le_length_mul (List.range (hi + 1))
+      (fun n => rowSearchCalls (r - n) cs) (searchLevels (M + 1) (cs.length + 1))
+      (fun n _ => (ih (r - n) (by omega)).2)
+    simp only [List.length_range] at hl hc
+    constructor
+    · simp only [rowChoices, List.length_flatMap, List.length_map, List.length_cons]
+      change ((List.range (hi + 1)).map fun n => (rowChoices (r - n) cs).length).sum ≤ _
+      calc
+        _ ≤ (hi + 1) * (M + 1) ^ cs.length := hl
+        _ ≤ (M + 1) * (M + 1) ^ cs.length := Nat.mul_le_mul_right _ (by omega)
+        _ = (M + 1) ^ (cs.length + 1) := by rw [pow_succ, Nat.mul_comm]
+    · change 1 + ((List.range (hi + 1)).map fun n => rowSearchCalls (r - n) cs).sum ≤
+        1 + (M + 1) * searchLevels (M + 1) (cs.length + 1)
+      exact Nat.add_le_add_left (hc.trans (Nat.mul_le_mul_right _ (by omega))) 1
+
+theorem rowChoicesCounted_search_bounds (M r b : Nat) (cs : List (Bool × Nat))
+    (hr : r ≤ M) (hb : cs.length ≤ b) :
+    (rowChoicesCounted r cs).1.length ≤ (M + 1) ^ b ∧
+      (rowChoicesCounted r cs).2.1 ≤ searchLevels (M + 1) (b + 1) := by
+  rw [rowChoicesCounted_fst, rowChoicesCounted_calls]
+  have h := rowChoices_search_bounds M r cs hr
+  exact ⟨h.1.trans (pow_le_pow_right' (by omega) hb),
+    h.2.trans (searchLevels_mono _ (by omega))⟩
+
+/-- `a` counts all row axes, `b` all column axes, and `M` bounds each row demand.
+The first bound counts table-recursion entries; the second counts row-recursion entries. -/
+def tableSearchBound (M a b : Nat) : Nat := searchLevels ((M + 1) ^ b) (a + 1)
+def rowSearchBound (M a b : Nat) : Nat :=
+  searchLevels (M + 1) (b + 1) * searchLevels ((M + 1) ^ b) a
+
+theorem tableChoicesCountedAux_search_bounds {J : Type*} (K : J → J → Bool)
+    (bs : List J) (M : Nat) (rows : List (J × Nat)) (caps : List Nat)
+    (hm : ∀ x ∈ rows, x.2 ≤ M) :
+    (tableChoicesCountedAux K bs rows caps).2.tableCalls ≤ tableSearchBound M rows.length bs.length ∧
+    (tableChoicesCountedAux K bs rows caps).2.rowCalls ≤ rowSearchBound M rows.length bs.length := by
+  induction rows generalizing caps with
+  | nil =>
+    simp only [tableChoicesCountedAux]
+    split <;> simp [tableSearchBound, rowSearchBound, searchLevels]
+  | cons x rows ih =>
+    rcases x with ⟨a, r⟩
+    let cs := bs.zipWith (fun b c => (K a b, c)) caps
+    let out := (rowChoicesCounted r cs).1
+    have hb : cs.length ≤ bs.length := by simp [cs, List.length_zipWith]
+    have hrow := rowChoicesCounted_search_bounds M r bs.length cs (hm (a, r) (by simp)) hb
+    have ht := fun row => (ih (caps.zipWith (· - ·) row)
+      (fun x hx => hm x (by simp [hx]))).1
+    have hr := fun row => (ih (caps.zipWith (· - ·) row)
+      (fun x hx => hm x (by simp [hx]))).2
+    have hts := sum_map_le_length_mul out
+      (fun row => (tableChoicesCountedAux K bs rows (caps.zipWith (· - ·) row)).2.tableCalls)
+      (tableSearchBound M rows.length bs.length) (fun row _ => ht row)
+    have hrs := sum_map_le_length_mul out
+      (fun row => (tableChoicesCountedAux K bs rows (caps.zipWith (· - ·) row)).2.rowCalls)
+      (rowSearchBound M rows.length bs.length) (fun row _ => hr row)
+    have ht' := hts.trans (Nat.mul_le_mul_right _ hrow.1)
+    have hr' := hrs.trans (Nat.mul_le_mul_right _ hrow.1)
+    simp only [tableChoicesCountedAux, List.map_map]
+    constructor
+    · change 1 + (out.map fun row =>
+        (tableChoicesCountedAux K bs rows (caps.zipWith (· - ·) row)).2.tableCalls).sum ≤ _
+      exact Nat.add_le_add_left ht' 1
+    · change (rowChoicesCounted r cs).2.1 + (out.map fun row =>
+        (tableChoicesCountedAux K bs rows (caps.zipWith (· - ·) row)).2.rowCalls).sum ≤ _
+      calc
+        _ ≤ searchLevels (M + 1) (bs.length + 1) +
+            (M + 1) ^ bs.length * rowSearchBound M rows.length bs.length :=
+          Nat.add_le_add hrow.2 hr'
+        _ = rowSearchBound M (rows.length + 1) bs.length := by
+          simp only [rowSearchBound, searchLevels]
+          ring
+
+theorem tableChoicesCounted_search_bounds {J : Type*} (K : J → J → Bool)
+    (bs : List J) (M : Nat) (rows : List (J × Nat)) (caps : List Nat)
+    (hm : ∀ x ∈ rows, x.2 ≤ M) :
+    (tableChoicesCounted K bs rows caps).2.tableCalls ≤ tableSearchBound M rows.length bs.length ∧
+    (tableChoicesCounted K bs rows caps).2.rowCalls ≤ rowSearchBound M rows.length bs.length :=
+  tableChoicesCountedAux_search_bounds K bs M rows caps hm
+
+theorem histJoinTablesCounted_search_bounds (p c : HistEntries) :
+    (histJoinTablesCounted p c).2.tableCalls ≤
+        tableSearchBound (p.map Prod.snd).sum p.length c.length ∧
+      (histJoinTablesCounted p c).2.rowCalls ≤
+        rowSearchBound (p.map Prod.snd).sum p.length c.length := by
+  have h := tableChoicesCounted_search_bounds K_in_bool (c.map Prod.fst)
+    (p.map Prod.snd).sum p (c.map Prod.snd)
+    (fun x hx => List.single_le_sum (fun _ _ => Nat.zero_le _) x.2 (List.mem_map.mpr ⟨x, hx, rfl⟩))
+  simpa only [histJoinTablesCounted, List.length_map] using h
+
+/-- These units are function entries, not emitted tables, machine instructions or seconds. -/
+inductive SearchCall where
+  | table | row
+  deriving DecidableEq, Repr
+
+def searchField : SearchCall → ForwardField
+  | .table => .tableCalls
+  | .row => .rowCalls
+
+def searchCalls (st : EntryStats) (k : SearchCall) : Nat := forwardCounts st (searchField k)
+
+@[simp] theorem searchCalls_zero (k : SearchCall) : searchCalls 0 k = 0 := by
+  cases k <;> rfl
+
+@[simp] theorem searchCalls_add (a b : EntryStats) (k : SearchCall) :
+    searchCalls (a + b) k = searchCalls a k + searchCalls b k := by
+  cases k <;> rfl
+
+theorem collectStats_searchCalls {α : Type*} (xs : List (α × EntryStats)) (k : SearchCall) :
+    searchCalls (collectStats xs).2 k = (xs.map fun x => searchCalls x.2 k).sum := by
+  induction xs with
+  | nil => exact searchCalls_zero k
+  | cons x xs ih => simp only [collectStats, searchCalls_add, List.map_cons, List.sum_cons, ih]
+
+/-- Per-pair parameters use the actual incoming histograms, including zero axes. -/
+def pairSearchBudget (p c : HistEntries) : SearchCall → Nat
+  | .table => tableSearchBound (p.map Prod.snd).sum p.length c.length
+  | .row => rowSearchBound (p.map Prod.snd).sum p.length c.length
+
+theorem joinDirectMeasured_search_bound (p c : HistEntries) (k : SearchCall) :
+    searchCalls (joinDirectMeasured p c).2 k ≤ pairSearchBudget p c k := by
+  cases k
+  · exact (histJoinTablesCounted_search_bounds p c).1
+  · exact (histJoinTablesCounted_search_bounds p c).2
+
+/-- Sum over precisely the candidate pairs at this child prefix. -/
+def prefixSearchBudget (prev child : List HistEntries) (k : SearchCall) : Nat :=
+  (prev.flatMap fun p => child.map fun c => pairSearchBudget p c k).sum
+
+theorem advanceDirectMeasured_search_bound (prev child : List HistEntries) (k : SearchCall) :
+    searchCalls (advanceDirectMeasured prev child).2 k ≤ prefixSearchBudget prev child k := by
+  have hzero : ∀ (n a b : Nat), searchCalls
+      { prefixUniqueD := n, canonComps := a, dedupProbes := b } k = 0 := by
+    intro n a b; cases k <;> rfl
+  unfold advanceDirectMeasured
+  dsimp only
+  rw [searchCalls_add, hzero, Nat.add_zero, collectStats_searchCalls]
+  simp only [prefixSearchBudget, List.map_flatMap, List.map_map, Function.comp_def]
+  induction prev with
+  | nil => exact Nat.le_refl 0
+  | cons p ps ih =>
+    simp only [List.flatMap_cons, List.sum_append]
+    exact Nat.add_le_add
+      (sum_map_le_sum_map child _ _ (fun c _ => joinDirectMeasured_search_bound p c k)) ih
+
+/-- The next prefix uses the actual stable-deduplicated histogram list. -/
+def foldSearchBudget : List (List HistEntries) → List HistEntries → SearchCall → Nat
+  | [], _, _ => 0
+  | child :: rest, prev, k =>
+    prefixSearchBudget prev child k + foldSearchBudget rest (advanceExecDedup prev child) k
+
+theorem foldStats_search_bound (children : List (List HistEntries)) (prev : List HistEntries)
+    (k : SearchCall) :
+    searchCalls (foldStats advanceDirectMeasured children prev).2 k ≤
+      foldSearchBudget children prev k := by
+  induction children generalizing prev with
+  | nil => simp only [foldStats, searchCalls_zero, foldSearchBudget, Nat.le_refl]
+  | cons child rest ih =>
+    change searchCalls ((advanceDirectMeasured prev child).2 +
+      (foldStats advanceDirectMeasured rest (advanceDirectMeasured prev child).1).2) k ≤ _
+    rw [searchCalls_add]
+    apply Nat.add_le_add (advanceDirectMeasured_search_bound prev child k)
+    simpa only [advanceDirectMeasured_fst] using ih (advanceDirectMeasured prev child).1
+
+def nodeSearchBudget (m d : Nat) (b : Bool) (w : ℚ) (children : List (List HistEntries))
+    (k : SearchCall) : Nat :=
+  foldSearchBudget children (dedupByKey canon ((directTopDists m d b).map (distToHistEntries w))) k
+
+theorem nodeDirectMeasured_search_bound (m d : Nat) (b : Bool) (w : ℚ)
+    (children : List (List HistEntries)) (k : SearchCall) :
+    searchCalls (nodeDirectMeasured m d b w children).2 k ≤ nodeSearchBudget m d b w children k := by
+  have h := foldStats_search_bound children
+    (dedupHistCounted ((directTopDists m d b).map (distToHistEntries w))).1 k
+  rw [dedupHistCounted_fst] at h
+  have hzero : ∀ (n u a p : Nat), searchCalls
+      { seedsRaw := n, seedsUnique := u, canonComps := a, dedupProbes := p } k = 0 := by
+    intro n u a p; cases k <;> rfl
+  unfold nodeDirectMeasured
+  dsimp only
+  rw [searchCalls_add, hzero, Nat.zero_add, dedupHistCounted_fst]
+  exact h
+
+/-- Sum node-prefix budgets over the actual forward computation, not selected replay sources. -/
+def orbitSearchBudget {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) (v : Fin N) (k : SearchCall) : Nat :=
+  ((childrenList R v).attach.map fun u => orbitSearchBudget R H s m u.val k).sum +
+    nodeSearchBudget m (H v) (decide (R.parent v = R.root)) (linearWeight R s v)
+      ((childrenList R v).map (orbitTableDirect R H s m)) k
+termination_by R.rank v
+decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+theorem orbitTableDirectCounted_search_bound {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) (k : SearchCall) :
+    searchCalls (orbitTableDirectCounted R H s m v).2 k ≤ orbitSearchBudget R H s m v k := by
+  rw [orbitTableDirectCounted, orbitSearchBudget]
+  have hzero : searchCalls { nodeDirectCalls := 1 } k = 0 := by cases k <;> rfl
+  simp only [searchCalls_add, hzero, Nat.zero_add]
+  apply Nat.add_le_add
+  · rw [collectStats_searchCalls]
+    simp only [List.map_map, Function.comp_def]
+    apply sum_map_le_sum_map
+    intro u _
+    exact orbitTableDirectCounted_search_bound R H s m u.val k
+  · have h := nodeDirectMeasured_search_bound m (H v) (decide (R.parent v = R.root))
+      (linearWeight R s v)
+      (collectStats ((childrenList R v).attach.map fun u => orbitTableDirectCounted R H s m u.val)).1 k
+    simp only [collectStats_fst, List.map_map, List.attach_map_val] at h ⊢
+    simpa only [Function.comp_def, orbitTableDirectCounted_fst] using h
+termination_by R.rank v
+decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+theorem orbitTableSourcedCounted_search_bound {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) (k : SearchCall) :
+    searchCalls (orbitTableSourcedCounted R H s m v).2 k ≤ orbitSearchBudget R H s m v k := by
+  have h := congrArg Prod.snd (orbitTableSourcedCounted_forward R H s m v)
+  change forwardCounts (orbitTableSourcedCounted R H s m v).2 =
+    forwardCounts (orbitTableDirectCounted R H s m v).2 at h
+  unfold searchCalls
+  rw [h]
+  exact orbitTableDirectCounted_search_bound R H s m v k
+
+def rootSearchBudget {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) (k : SearchCall) : Nat :=
+  ((childrenList R R.root).map fun u => orbitSearchBudget R H s m u k).sum
+
+theorem directRootTablesCounted_search_bound {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (k : SearchCall) :
+    searchCalls (directRootTablesCounted R H s m).2 k ≤ rootSearchBudget R H s m k := by
+  have hzero : searchCalls { rootDirectCalls := 1 } k = 0 := by cases k <;> rfl
+  simp only [directRootTablesCounted, collectStats_searchCalls, List.map_map,
+    Function.comp_def, searchCalls_add, hzero, Nat.zero_add, rootSearchBudget]
+  exact sum_map_le_sum_map _ _ _ (fun u _ => orbitTableDirectCounted_search_bound R H s m u k)
+
+/-- Actual single-pass entry, with a zero bound on the early mass-mismatch branch. -/
+theorem solveOrbitOptCertSinglePassCounted_search_bound {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (k : SearchCall) :
+    searchCalls (solveOrbitOptCertSinglePassCounted R H s m).2 k ≤
+      if ((childrenList R R.root).map H).sum = m then rootSearchBudget R H s m k else 0 := by
+  unfold searchCalls
+  rw [solveOrbitOptCertSinglePassCounted_forward]
+  split_ifs
+  · exact directRootTablesCounted_search_bound R H s m k
+  · exact Nat.le_refl 0
+
+/-- Actual two-pass entry: one pass on deep failure, two on `allQ` or `lower q`. -/
+theorem solveOrbitOptCertCounted_search_bound {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (k : SearchCall) :
+    searchCalls (solveOrbitOptCertCounted R H s m).2 k ≤
+      if ((childrenList R R.root).map H).sum = m then
+        match orbitRegion R H s m with
+        | .emptyQ => rootSearchBudget R H s m k
+        | .allQ | .lower _ => 2 * rootSearchBudget R H s m k
+      else 0 := by
+  unfold searchCalls
+  rw [solveOrbitOptCertCounted_forward]
+  split_ifs
+  · have h := directRootTablesCounted_search_bound R H s m k
+    cases orbitRegion R H s m
+    · exact h
+    · simpa only [Pi.add_apply, two_mul] using Nat.add_le_add h h
+    · simpa only [Pi.add_apply, two_mul] using Nat.add_le_add h h
+  · exact Nat.le_refl 0
+
+/-- A zero-capacity column still contributes a recursive entry, even if forbidden. -/
+theorem rowSearchCalls_zero_column (r : Nat) (ok : Bool) (cs : List (Bool × Nat)) :
+    rowSearchCalls r ((ok, 0) :: cs) = 1 + rowSearchCalls r cs := by
+  cases ok <;> simp [rowSearchCalls]
+
+theorem rowChoices_zero_column (r : Nat) (ok : Bool) (cs : List (Bool × Nat)) :
+    rowChoices r ((ok, 0) :: cs) = (rowChoices r cs).map (List.cons 0) := by
+  cases ok <;> simp [rowChoices]
+
+/-- At zero demand the row call bound is exact, regardless of compatibility or capacity. -/
+theorem rowSearchCalls_zero_demand (cs : List (Bool × Nat)) :
+    rowSearchCalls 0 cs = cs.length + 1 := by
+  induction cs with
+  | nil => rfl
+  | cons p cs ih =>
+    rcases p with ⟨ok, cap⟩
+    cases ok <;> simp [rowSearchCalls, ih, Nat.add_comm]
+
+namespace SearchBoundRegressions
+open UAVProof.TreeBudgetBranchExamples UAVProof.TreeBudgetCheckerExamples
+open UAVProof.TreeBudgetExamples UAVProof.TreeFlowExamples
+
+theorem inserted_zero_column :
+    let old := tableChoicesCounted (fun _ _ : Unit => true) [()] [((), 1)] [1]
+    let new := tableChoicesCounted (fun _ _ : Unit => true) [(), ()] [((), 1)] [0, 1]
+    old.1.length = 1 ∧ new.1.length = 1 ∧
+      old.2.tableCalls = 2 ∧ new.2.tableCalls = 2 ∧
+      old.2.rowCalls = 3 ∧ new.2.rowCalls = 4 ∧
+      rowSearchBound 1 1 1 = 3 ∧ rowSearchBound 1 1 2 = 7 := by
+  decide +kernel
+
+theorem double_empty :
+    (histJoinTablesCounted [] []).2.tableCalls = tableSearchBound 0 0 0 ∧
+      (histJoinTablesCounted [] []).2.rowCalls = rowSearchBound 0 0 0 := by
+  decide +kernel
+
+theorem forbidden_cell :
+    let st := (histJoinTablesCounted exForb_p exForb_c).2
+    st.tablesEmitted = 0 ∧ st.tableCalls = 1 ∧ st.rowCalls = 2 ∧
+      st.tableCalls ≤ tableSearchBound 1 1 1 ∧ st.rowCalls ≤ rowSearchBound 1 1 1 := by
+  decide +kernel
+
+theorem empty_root : rootSearchBudget depotOnly ![0] ![0] 0 .table = 0 ∧
+    rootSearchBudget depotOnly ![0] ![0] 0 .row = 0 := by
+  decide +kernel
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem deep_failure :
+    let st := (solveOrbitOptCertSinglePassCounted pathFour ![0,1,0,1] ![0,0,0,1] 1).2
+    0 < searchCalls st .row ∧
+      searchCalls st .row ≤ rootSearchBudget pathFour ![0,1,0,1] ![0,0,0,1] 1 .row := by
+  refine ⟨ForwardRegressions.deep_failure_work.2, ?_⟩
+  simpa only [show ((childrenList pathFour pathFour.root).map ![0,1,0,1]).sum = 1
+    from by decide +kernel, if_pos rfl] using
+    solveOrbitOptCertSinglePassCounted_search_bound pathFour ![0,1,0,1] ![0,0,0,1] 1 .row
+
+end SearchBoundRegressions
+
+#print axioms searchLevels_step
+#print axioms searchLevels_eq_sum
+#print axioms searchLevels_mono
+#print axioms sum_map_le_length_mul
+#print axioms rowChoices_search_bounds
+#print axioms rowChoicesCounted_search_bounds
+#print axioms tableChoicesCountedAux_search_bounds
+#print axioms tableChoicesCounted_search_bounds
+#print axioms histJoinTablesCounted_search_bounds
+#print axioms searchCalls_zero
+#print axioms searchCalls_add
+#print axioms collectStats_searchCalls
+#print axioms joinDirectMeasured_search_bound
+#print axioms advanceDirectMeasured_search_bound
+#print axioms foldStats_search_bound
+#print axioms nodeDirectMeasured_search_bound
+#print axioms orbitTableDirectCounted_search_bound
+#print axioms orbitTableSourcedCounted_search_bound
+#print axioms directRootTablesCounted_search_bound
+#print axioms solveOrbitOptCertSinglePassCounted_search_bound
+#print axioms solveOrbitOptCertCounted_search_bound
+#print axioms rowSearchCalls_zero_column
+#print axioms rowChoices_zero_column
+#print axioms rowSearchCalls_zero_demand
+#print axioms SearchBoundRegressions.inserted_zero_column
+#print axioms SearchBoundRegressions.double_empty
+#print axioms SearchBoundRegressions.forbidden_cell
+#print axioms SearchBoundRegressions.empty_root
+#print axioms SearchBoundRegressions.deep_failure
+end UAVProof.TreeBudgetOrbitPrototype

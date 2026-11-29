@@ -938,3 +938,247 @@ executable/Lean-source mismatch; the measured runner and oracle hashes are also 
 Round 17 was published separately as `473418e`. Round 18 adds only the three new Lean
 entry/driver modules, the Python runner and this curated record. Raw measurements,
 generated C/objects/executable and audit output remain local. Issue #26 remains open.
+
+
+## Round 19 - General common-forward counter identities (2026-11-29)
+
+Implemented locally on `4843bddfcb71d09fc787bb1978e398626c9e44a4`, using one
+Lean-writing agent. The new proof section is appended to
+`TreeBudgetC4EntryCalls.lean`; the existing Round 18 section is preserved byte for
+byte. No measured executor, source constructor, deduplication routine, benchmark
+input, or timing code changed. All edits are inside this Package C directory.
+
+### General Lean statements
+
+`ForwardField` and `forwardCounts` select exactly the fourteen fields in
+`check_c4_forward.py`: `seedsRaw`, `seedsUnique`, `pairCalls`, `tableCalls`,
+`tableBranches`, `rowEnumStarts`, `rowCalls`, `rowBranches`, `tablesEmitted`,
+`rawA`, `pairUniqueB`, `prefixUniqueD`, `canonComps`, and `dedupProbes`.
+Provenance allocation, replay, certificate and builder-entry fields have their
+separate existing meanings.
+
+`joinSourcedMeasured_forward`, `advanceSourcedMeasured_forward`,
+`foldStats_forward`, `nodeSourcedMeasured_forward`,
+`orbitTableSourcedCounted_forward` and `sourcedRootTablesCounted_forward` prove
+ordered histogram projection and equality of all fourteen counters together.
+The proof preserves both stable deduplication layers, including canonical-sort
+comparisons and whole-key probes. It is uniform over candidate lists, child
+prefixes and trees, and does not assume that intermediate searches succeed.
+
+`forwardPassCounts` is the actual `directRootTablesCounted` forward cost.
+`solveOrbitOptCertSinglePassCounted_forward` and
+`solveOrbitOptCertCounted_forward` express both actual counted solvers in terms of
+that common pass. Assembly and replay add zero to this projection. The resulting
+fieldwise corollaries are:
+
+| Condition | Theorem | Each of the fourteen fields |
+| --- | --- | --- |
+| Root mass mismatch | `forward_mass_mismatch` | Both modes return zero |
+| Compatible root, `emptyQ` | `forward_infeasible_equal` | Two-pass equals single-pass, including pre-failure work |
+| Compatible root, `allQ` or `lower q` | `forward_feasible_double` | Two-pass equals twice single-pass |
+| No root children | `forward_no_children` | Both modes return zero for every mass |
+
+Seven `ForwardRegressions` theorems exercise the feasible empty-root case, root
+mismatch, forbidden-cell failure (`tableCalls=1`, `rowCalls=2`, `rowBranches=1`,
+`tablesEmitted=0`), the collision pair (`A=6`, `B=D=5`), deep failure with positive
+row work, fieldwise equality on that failure, and a feasible negative budget.
+The small deep-failure kernel example uses `pathFour`, demands `[0,1,0,1]`,
+fees `[0,0,0,1]`, and mass `1`; the richer Round 18 `deep_infeasible_hub` remains
+covered by the independent ten-case numeric and archive checks.
+
+### Targeted compilation and axiom audit
+
+Freshly executed in native Windows PowerShell using pinned Lean `4.30.0-rc2`
+(`3dc1a088b6d2d8eafe25a7cd7ec7b58d731bd7cc`), with the existing pinned dependency
+cache. This is a targeted module build, not a clean-environment repository build.
+
+```powershell
+$repo = 'G:/lean666/uav-routing-certification'
+$project = 'G:/lean666/jsp_001022_extension'
+$source = "$repo/verification/runs/2026-11-25-package-c-orbit"
+$objects = "$project/verification/runs/2026-11-25-package-c-orbit"
+Set-Location -LiteralPath $project
+$env:LEAN_PATH = $objects
+& C:/Users/pinkl/.elan/bin/lake.exe env lean -R $source -o "$objects/TreeBudgetC4EntryCalls.olean" "$source/TreeBudgetC4EntryCalls.lean"
+```
+
+Result: `EXIT_CODE=0`, zero compiler/linter warnings, no `sorry` or `admit`.
+All 27 newly added theorems have explicit `#print axioms` checks. Together with
+the six existing printed audits, all 33 audit results are subsets of
+`{propext, Classical.choice, Quot.sound}`. The regressions use kernel evaluation,
+not an unchecked native evaluator.
+
+### One-shot Python checks and original archive comparison
+
+Freshly executed, with each process exiting after its report:
+
+```powershell
+Set-Location -LiteralPath 'G:/lean666/uav-routing-certification'
+$pkg = 'verification/runs/2026-11-25-package-c-orbit'
+$checks = "$env:LOCALAPPDATA/brain/c4-checks"
+python "$pkg/check_package_c_oracle.py"
+python "$pkg/check_c4_forward.py" --output "$checks/forward-python-round19.json"
+python "$pkg/check_c4_forward.py" --paired-results "$env:LOCALAPPDATA/brain/c4-round18/scratch/paired-results.json" --output "$checks/forward-native-archive-round19.json"
+```
+
+| Check | Fresh result |
+| --- | --- |
+| Existing independent oracle | `EXIT_CODE=0`; 175 cases: 106 feasible, 21 compatible `emptyQ`, 48 root mismatch |
+| Python forward checker | `EXIT_CODE=0`; 10/10 fixed cases |
+| Original local native archive checker | `EXIT_CODE=0`; 10/10 fixed cases |
+| Exact comparison of the two reports' `cases` objects | PASS; all 140 pairs (280 scalar counts), regions and regimes identical |
+
+The archive read here is the actual local Round 18 `paired-results.json`, not a
+reconstruction from published tables. Its SHA-256 is
+`a9d879f3dd6116f07fbcf7ca161aaf93a25be25495048e719a44df8636b806b9`.
+The report equality is reproducible as
+`assert json.loads(python_report.read_text())['cases'] == json.loads(archive_report.read_text())['cases']`.
+
+Raw audit output and generated JSON, including the consolidated
+`round19-validation.json`, stay under `%LOCALAPPDATA%/brain/c4-checks/`.
+No native timing or peak-memory experiment was rerun: the measured execution
+paths and timing definitions are unchanged. Round 18's measurements remain
+historical measurements; these new counter equalities do not claim a universal
+factor-two elapsed-time or memory improvement.
+
+Round 19's general fourteen-field identity proof is complete locally. Round 20's
+recursive enumeration-call upper bounds and their accumulation to the counted
+entries remain pending. Issue #26 stays open; this local batch does not change
+its remote checklist.
+
+
+## Round 20 - Recursive enumeration-call bounds (2026-11-29)
+
+Round 20 is complete and delivered together with Round 19. Both proof sections
+are in `TreeBudgetC4EntryCalls.lean`. The measured Lean executors and native driver
+are unchanged; `check_c4_forward.py` gains an optional one-shot `--search-bounds`
+mode. The combined change contains only these two sources and this curated record.
+The original Round 18 proof section remains byte-for-byte intact.
+
+### Parameters, units and single-pair theorems
+
+Let `G(q,d) = sum_{0 <= i < d} q^i`, with `G(q,0)=0`.
+`searchLevels_eq_sum` proves that the recursive `searchLevels` definition is this
+finite geometric sum. Every bound is a count of function entries, including the
+initial call and failed terminal calls; it is not a count of emitted tables,
+root/node builder calls, machine instructions or elapsed time.
+
+For a row search, let `r <= M` and let `b` bound the length of its column-spec list.
+`rowChoicesCounted_search_bounds` proves both:
+
+- Successful row-list length is at most `(M+1)^b`.
+- Recursive row calls are at most `G(M+1,b+1)`.
+
+For a table search, let `a` be the full input row-list length, `b` the full column-key
+list length, and `M` an upper bound on every row demand. Write `L=(M+1)^b`.
+`tableChoicesCounted_search_bounds` proves:
+
+- `tableCalls <= tableSearchBound M a b = G(L,a+1)`.
+- `rowCalls <= rowSearchBound M a b = G(M+1,b+1) * G(L,a)`.
+
+These statements allow empty axes, zero demands, forbidden cells, failed searches
+and column/capacity lists of different lengths. **Zero-marginal axes count toward
+`a` and `b`.** The positive-axis counts used for the legal-table cardinality bound
+cannot be substituted here. For a histogram pair `(p,c)`,
+`histJoinTablesCounted_search_bounds` uses `M = sum(p.map snd)`, `a=p.length`, and
+`b=c.length`, so it needs no unproved mass or validity premise.
+
+### Accumulation through the actual forward computation
+
+`pairSearchBudget` contains the two formulas above. `prefixSearchBudget` sums them
+over the actual Cartesian product of candidates at that child prefix.
+`foldSearchBudget` advances to the next prefix with the original stable-deduplicated
+`advanceExecDedup` output. `nodeSearchBudget` starts with the actual direct seed
+histograms. `orbitSearchBudget` sums all child-subtree budgets and the current
+node's prefix budget; `rootSearchBudget` sums the root-child forest.
+
+The matching bound theorems cover `joinDirectMeasured`, `advanceDirectMeasured`,
+`foldStats`, `nodeDirectMeasured`, both recursive counted table builders, and the
+direct root collector. The final theorems are
+`solveOrbitOptCertSinglePassCounted_search_bound` and
+`solveOrbitOptCertCounted_search_bound`. Round 19's general equalities transfer the
+same pass bound to sourced execution. Mass mismatch charges zero; compatible
+infeasibility charges one pass in either mode; feasibility charges one pass for
+the single-pass entry and two for the two-pass entry.
+
+This is a data-dependent sum over **all generated candidate pairs**, including
+candidates later discarded and work before failure. It is not a sum over selected
+replay sources, and it is not a closed or tight complexity bound in `N,m` alone.
+
+### Zero-capacity-axis and boundary regressions
+
+`rowSearchCalls_zero_column` proves for every demand, compatibility flag and tail:
+`rowSearchCalls r ((ok,0)::cs) = 1 + rowSearchCalls r cs`.
+`rowChoices_zero_column` proves the corresponding output list is just prefixed
+with zero. `rowSearchCalls_zero_demand` proves the exact `b+1` calls at zero demand.
+
+Five kernel regressions cover insertion of a zero column, double-empty axes,
+forbidden-cell failure, an empty root forest and positive work before deep failure.
+The insertion example retains exactly one legal table and two table calls, while
+row calls increase from `3` to `4`; the row-call upper bounds are `3` and `7`.
+Thus equal emitted-table counts do not imply equal enumeration work.
+
+### Targeted Lean compilation and axiom audit
+
+Fresh native Windows compilation of the final combined `TreeBudgetC4EntryCalls`
+module used the Round 19 PowerShell command above and pinned Lean `4.30.0-rc2`.
+Result: `EXIT_CODE=0`, zero warnings, no `sorry` or `admit`. All **29 Round 20
+new theorems** have explicit axiom audits. The combined module's **62 printed
+audits** (27 new Round 19, 29 new Round 20, six existing) use only subsets of
+`{propext, Classical.choice, Quot.sound}`. This uses the existing pinned dependency
+cache; no clean-environment build is claimed.
+
+### One-shot Python and original-archive checks
+
+The original command still checks the fourteen equalities. Add `--search-bounds`
+to compute the two per-pair formulas, reconstruct each actual ordered prefix,
+check its measured work, accumulate the full forest, and report both entry bounds.
+The JSON includes prefix identifiers, candidate-pair counts, bounds and proof-source
+SHA-256. The process exits after writing its report.
+
+```powershell
+Set-Location -LiteralPath 'G:/lean666/uav-routing-certification'
+$pkg = 'verification/runs/2026-11-25-package-c-orbit'
+$checks = "$env:LOCALAPPDATA/brain/c4-checks"
+python "$pkg/check_package_c_oracle.py"
+python "$pkg/check_c4_forward.py" --search-bounds --output "$checks/round20-forward-python.json"
+python "$pkg/check_c4_forward.py" --search-bounds --paired-results "$env:LOCALAPPDATA/brain/c4-round18/scratch/paired-results.json" --output "$checks/round20-forward-archive.json"
+```
+
+Fresh results: existing 175-case oracle PASS; original default forward checker
+10/10 PASS; both new modes 10/10 PASS. The Python and original native archive
+reports' complete `cases` objects match, including all 140 forward-counter pairs,
+all prefix budgets and 40 entry call bounds (two units times two modes times ten
+cases). The archive SHA-256 is unchanged from Round 19.
+
+Single-pass observed calls and bounds from this fresh check:
+
+| Input | Table calls | Table bound | Row calls | Row bound |
+| --- | ---: | ---: | ---: | ---: |
+| `depot_only_m0` | 0 | 0 | 0 | 0 |
+| `two_leaves_neg_m2` | 0 | 0 | 0 | 0 |
+| `root_mismatch` | 0 | 0 | 0 | 0 |
+| `hub_order_10_3_m2` | 13 | 127 | 34 | 175 |
+| `hub_order_3_10_m2` | 13 | 127 | 34 | 175 |
+| `dup_rich_uniform_m4` | 93 | 70416 | 394 | 87296 |
+| `distinct_prime_m4` | 196 | 983124 | 774 | 1219044 |
+| `signed_path_m2` | 9 | 121 | 30 | 169 |
+| `deep_infeasible_hub` | 94 | 70442 | 403 | 87327 |
+| `join_collision_m3` | 79 | 275711 | 280 | 366047 |
+
+
+The bounds are deliberately conservative. In particular, their large values on
+rich histograms are upper bounds on search-tree size, not predictions of runtime.
+
+A negative test added one to both archived `rowCalls` values on
+`deep_infeasible_hub`, preserving Round 19's equality. The new check localized the
+error to `deep_infeasible_hub` / `rowCalls` and returned the expected exit code `1`.
+Running the assertion-based search-bound mode under Python `-O` was rejected with
+the expected exit code `2`. The original archive was not modified.
+
+Raw logs, generated JSON, fault-injection copies and build outputs stay local.
+`%LOCALAPPDATA%/brain/c4-checks/round19-20-validation.json` consolidates the checks.
+No native timing or memory experiment was rerun because the measured execution
+path and timing definitions did not change. Issue #26 remains open; this combined
+source delivery does not close it or claim stronger/tighter bounds than those
+stated above.
