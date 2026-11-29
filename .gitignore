@@ -33,3 +33,16 @@
 /research/alns_next/*smoke*.json
 /research/alns_next/*validation.json
 /research/alns_next/*test_results.txt
+
+# Curated Package C proof and benchmark sources; generated run output stays local.
+!/verification/runs/
+/verification/runs/*
+!/verification/runs/2026-11-25-package-c-orbit/
+/verification/runs/2026-11-25-package-c-orbit/*
+!/verification/runs/2026-11-25-package-c-orbit/TreeBudgetC4ReplayForest.lean
+!/verification/runs/2026-11-25-package-c-orbit/TreeBudgetC4TransportStats.lean
+!/verification/runs/2026-11-25-package-c-orbit/TreeBudgetC4KeyStats.lean
+!/verification/runs/2026-11-25-package-c-orbit/TreeBudgetC4EntryStats.lean
+!/verification/runs/2026-11-25-package-c-orbit/TreeBudgetC4EntryCalls.lean
+!/verification/runs/2026-11-25-package-c-orbit/TreeBudgetC4PairedBench.lean
+!/verification/runs/2026-11-25-package-c-orbit/run_c4_round18_bench.py

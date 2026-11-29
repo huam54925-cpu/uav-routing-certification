@@ -574,3 +574,64 @@ All nine outputs are subsets of `{propext, Classical.choice, Quot.sound}` with n
 ### Counting candidates across the four Python modes
 
 `CandRaw` counts every histogram emitted by a transport table before per-pair or per-prefix deduplication. `CandUniq` sums distinct canonical keys for each vertex and nonempty child prefix across all seeds reaching that prefix. Seeds are counted separately. The script checks `CandRaw == Tables` and agreement on `CandUniq` across the four modes. The `join_collision_m3` case exercises multiple tables for one histogram. On `star5_m4`, baseline and direct seeds both reach six distinct keys summed over the nonempty prefixes, after generating 756 and seven transport tables respectively. These are counts from the Python implementations.
+
+## Round 17 — Whole-tree C4 and forward accounting (2026-11-29)
+
+This round resumes the local R/E/K drafts against `777c0fd99e2c7449d860a5620effe886e672a1fd`.
+Every previously published Lean source in this directory was hash-compared with that
+baseline and left unchanged. The checks below were newly executed on native Windows
+with `leanprover/lean4:v4.30.0-rc2`; the Round 16 measurements above remain historical.
+
+| Module | Verified scope | Axiom audits |
+| --- | --- | ---: |
+| `TreeBudgetC4ReplayForest.lean` | Actual selected provenance, two whole-tree inequalities, exact seed/join counts, coarse mass bound, all three certificate entries | 23 |
+| `TreeBudgetC4TransportStats.lean` | Row/table/join Nodup; fixed positive-axis box bound including explicit zero axes; one-traversal enumeration, ordered erasure and recursive-call identities | 19 |
+| `TreeBudgetC4KeyStats.lean` | Canon insertion comparisons, whole-key probes, first-source retention, two-layer collisions, finite signed-fee alphabet and multichoose bound | 25 |
+
+All three final compilations returned exit code 0, with zero warnings. All 67 printed
+axiom sets are subsets of `{propext, Classical.choice, Quot.sound}`; none contains
+`sorryAx`. Raw compilation output remains local and is not part of this record.
+
+The replay trace is constructed from membership in the actual `orbitTableSourced`.
+It is not an assumed cost trace. On a successful original entry, the selected forest
+has exactly `N - 1` seeds and `N - 1 - k` joins, where `k` is the root-child count.
+Its final certificate and cumulative raw replay segments satisfy respectively:
+
+```
+C.size + forestPosAxes F <= forestSeedEntries F + forestPosCells F
+raw + forestDepthAxes 0 F <= forestDepthSeedEntries 0 F + forestDepthCells 0 F
+raw <= m * (N - 1 - k),    C.size <= m
+```
+
+Depth is measured in the selected binary provenance trees. The wide-hub kernel
+regression has provenance join depth 3 and original tree depth 2. The other kernel
+regressions cover the empty forest, a single seed, and multiple root children.
+
+The forward regressions distinguish one empty table from no legal table. The forbidden
+single cell with unit demand has one table call, two row calls and zero emitted tables;
+the failed `n = 0` recursive attempt is counted. The specified collision pair emits six
+distinct transportation tables and five canonical keys. The cross-pair regression
+checks first concrete provenance retention; `[A,B,A,B]` performs four whole-key probes.
+The `2^80` single-cell replay remains one segment.
+
+Reproduction, from the pinned Lake project directory (the module path is required):
+
+```powershell
+$orbit = 'G:/lean666/jsp_001022_extension/verification/runs/2026-11-25-package-c-orbit'
+$env:LEAN_PATH = $orbit
+$lake = 'C:/Users/pinkl/.elan/bin/lake.exe'
+foreach ($module in @('TreeBudgetC4ReplayForest', 'TreeBudgetC4TransportStats', 'TreeBudgetC4KeyStats')) {
+  & $lake env lean -o "$orbit/$module.olean" "$orbit/$module.lean"
+  if ($LASTEXITCODE -ne 0) { throw "Lean failed: $module" }
+}
+python "$orbit/check_package_c_oracle.py"
+```
+
+The independent Python checks newly passed the eight fixed regression groups, the
+175-case original matrix-oracle cross-check, and the additional R/E/K/B accounting
+checks over the same 175 inputs: 106 feasible, 21 compatible but infeasible, and
+48 root-mass mismatches. This run also checks the wide-hub depth distinction and
+the two selected-forest inequalities. Two defects in the inherited Python draft
+were fixed: Windows console encoding and unpacking sourced candidates during
+the signed-alphabet check. Python results are independent executable checks, not
+substitutes for the Lean theorems.
