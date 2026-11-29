@@ -522,3 +522,50 @@ All nine outputs are subsets of `{propext, Classical.choice, Quot.sound}` with n
 - `TreeBudgetC0Closure.lean`:
   - `matrixWitness_reindex`, `rowCostMultiset_reindexMatrix`, `peakCost_reindexMatrix`, `mergeCompact_reindex`: `[propext, Classical.choice, Quot.sound]`; `reindexMatrix_add`: `[Quot.sound]`.
 - `python check_package_c_oracle.py`: `EXIT_CODE=0`, `ALL CHECKS PASSED in 0.03s`.
+
+
+---
+
+## Round 16: Spec Closure (`.allQ` & `optimize` Equivalence), C4 `refineTransport` Bound, Single-Pass Optimal Certificate, and Real Lean Benchmark (2026-11-29)
+
+### Deliverables
+1. **V · Spec Closure (`TreeBudgetOrbitCert.lean` + `TreeBudgetOrbitOptimizeBridge.lean`)**:
+   - `.allQ` universal-budget certificate (`TreeBudgetOrbitCert.lean`):
+     - `orbitRegion_eq_allQ_imp_m_zero`: `orbitRegion R H s m = .allQ → m = 0`;
+     - `checkCertificate_of_size_zero`: `C.size = 0 → m = 0 → checkCertificate R H m s T C = true` for all `T : ℚ`;
+     - Strengthened `solveOrbitOptCert_spec`: in the `.allQ` branch, the returned certificate `C` satisfies `C.size = 0 ∧ ∀ T : ℚ, checkCertificate R H m s T C = true`.
+   - Equivalence with legacy `TreeBudgetSubtreeBudgetProfile.optimize` (`TreeBudgetOrbitOptimizeBridge.lean`):
+     - `optimumToRegion : Optimum α → BudgetRegion` (certificate-erasing projection);
+     - `orbitRegion_eq_optimumToRegion_optimize : orbitRegion R H s m = optimumToRegion (optimize R H s m)`;
+     - Three-regime regressions: `exOptimizeBridge_two_leaves_neg2` (`.lower (-2)`), `exOptimizeBridge_root_only_m0` (`.allQ`), `exOptimizeBridge_infeasible` (`.emptyQ`).
+2. **W · C4 First Main Theorem (`TreeBudgetC4Bounds.lean`)**:
+   - `zipMass_length_bound`: `zipMass xs ys = some W → (xs ≠ [] ∨ ys ≠ []) → W.length + 1 ≤ xs.length + ys.length`.
+   - `refineTransport_length_bound`: for any valid coarse transport `cells` and fine pattern queues `leftQ`, `rightQ` (allowing unused zero-marginal types in `rowKeys`/`colKeys`, and covering empty inputs), if `refineTransport projL projR rowKeys colKeys cells leftQ rightQ = some W`, then
+     `W.length + a + b ≤ leftQ.length + rightQ.length + cells.length`,
+     where `a` and `b` are the counts of positive-marginal rows in `rowKeys` and columns in `colKeys` respectively — completely independent of multiplicity magnitudes.
+   - Regression: `exC4_empty_with_unused_keys` (empty transport with unused zero-marginal axis keys).
+3. **Integrator · Single-Pass Optimal Certificate (`TreeBudgetOrbitCert.lean`)**:
+   - `assembleCertFromTables` and `solveOrbitOptCertSinglePass`: builds each root child's `orbitTableSourced` at most once (1 round instead of 2), derives `BudgetRegion` directly from those tables, and replays the optimal certificate from the same tables.
+   - Exact behavioral equivalence: `solveOrbitOptCertSinglePass_eq_solveOrbitOptCert : solveOrbitOptCertSinglePass R H s m = solveOrbitOptCert R H s m`.
+4. **E · Experiment & Regression Closure (`check_package_c_oracle.py` + `TreeBudgetOrbitBench.lean`)**:
+   - Fixed Case 6 child-order-swap regression in `check_package_c_oracle.py`: explicitly folds `[2, 3]` vs `[3, 2]` at hub `v = 1` (`H = [0, 2, 1, 1]`, `s = [0, 0, 10, 3]`, `m = 2`), verifying identical canonical key sets, `min = 10`, and `check_certificate` passing for both orders (`8/8` fixed regressions + `175/175` small-instance oracle cases passed in `0.04s`).
+   - Added real Lean 4 executable benchmark `TreeBudgetOrbitBench.lean` (strict `IO.Ref`-forced timing) invoking `checkOrbitDirect`, `orbitRegion`, `solveOrbitOptCertSinglePass`, and `checkCertificate`:
+     - `two_leaves_neg_m2`: `dec(-2)=true` (`12.81ms`), `reg=lower(-2)` (`2.25ms`), `optSP: rows=2, checkCert=true` (`11.68ms`, 1 round)
+     - `hub_order_10_3_m2`: `dec(10)=true` (`10.18ms`), `reg=lower(10)` (`0.17ms`), `optSP: rows=2, checkCert=true` (`11.48ms`, 1 round)
+     - `hub_order_3_10_m2`: `dec(10)=true` (`0.22ms`), `reg=lower(10)` (`0.19ms`), `optSP: rows=2, checkCert=true` (`0.87ms`, 1 round)
+     - `dup_rich_uniform_m4` (uniform leaf fees `5, 5, 5`, `m = 4`): `dec(10)=true` (`1.12ms`), `reg=lower(10)` (`1.06ms`), `optSP: rows=2, checkCert=true` (`1.90ms`, 1 round)
+     - `distinct_prime_m4` (distinct leaf fees `7, 11, 13`, `m = 4`): `dec(25)=true` (`5.41ms`), `reg=lower(21)` (`5.22ms`), `optSP: rows=2, checkCert=true` (`6.09ms`, 1 round)
+     - `signed_path_m2`: `dec(4)=false` (`0.39ms`), `reg=lower(6)` (`0.12ms`), `optSP: rows=2, checkCert=true` (`0.40ms`, 1 round)
+     - `depot_only_m0`: `dec(-99)=true` (`0.0025ms`), `reg=allQ` (`0.0017ms`), `optSP: rows=0, checkCert=true` (`0.0038ms`, 1 round)
+
+### Verification & Axiom Audit (All `EXIT_CODE=0`, zero errors, zero warnings)
+- `TreeBudgetOrbitCert.lean`:
+  - `orbitTableSourced_map_hist`, `replaySource_orbitTableSourced_valid`, `solveOrbitCert_isSome_iff`, `solveOrbitCert_eq_none_iff`, `solveOrbitCert_checkCertificate`, `solveOrbitCert_pos_and_nodup`, `orbitRegion_eq_allQ_imp_m_zero`, `solveOrbitOptCert_spec`, `solveOrbitOptCertSinglePass_eq_solveOrbitOptCert`: `[propext, Classical.choice, Quot.sound]`.
+- `TreeBudgetOrbitPackageABridge.lean` (re-verified against updated `TreeBudgetOrbitCert.olean` + `TreeBudgetSparseVerifier.olean`):
+  - `verify_encoded_of_checked`, `verify_encoded_solveOrbitCert`: `[propext, Classical.choice, Quot.sound]`.
+- `TreeBudgetOrbitOptimizeBridge.lean` (verified against `TreeBudgetSubtreeBudgetProfile.olean` + `TreeBudgetOrbitRegion.olean`):
+  - `orbitRegion_eq_optimumToRegion_optimize`, `exOptimizeBridge_two_leaves_neg2`, `exOptimizeBridge_root_only_m0`, `exOptimizeBridge_infeasible`: `[propext, Classical.choice, Quot.sound]`.
+- `TreeBudgetC4Bounds.lean`:
+  - `zipMass_length_bound`, `exC4_empty_with_unused_keys`: `[propext, Quot.sound]`; `refineTransport_length_bound`: `[propext, Classical.choice, Quot.sound]`.
+- `lake env lean --run TreeBudgetOrbitBench.lean`: `BENCH_EXIT=0`.
+- `python check_package_c_oracle.py`: `EXIT_CODE=0`, `ALL CHECKS PASSED in 0.04s`.

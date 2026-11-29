@@ -700,19 +700,59 @@ def run_fixed_regressions() -> None:
     assert coarsened == dict(cells_2x2)
     print("[PASS] 5. w_v=0 collision ((1,3) vs (2,2)) & 2x2 all-ones block split coarsening")
 
-    # 6. Single root child v (H=m=2, s=0) with two leaves (H=1, s=10 each); child order swap
+    # 6. Single root child v (H=m=2, s=0) with two leaves (fees 10 and 3, demands 1 each);
+    # explicitly fold children in both [2, 3] and [3, 2] orders at the same node v!
     R6 = RootedTree(4, 0, (0, 0, 1, 1))
     H6 = [0, 2, 1, 1]
-    s6 = [Fraction(0), Fraction(0), Fraction(10), Fraction(10)]
+    s6 = [Fraction(0), Fraction(0), Fraction(10), Fraction(3)]
     reg6, _ = orbit_region(R6, H6, s6, 2, "direct")
     assert reg6 == lower_q(Fraction(10)) and reg6 == oracle_region(R6, H6, s6, 2)
-    c6, _ = solve_orbit_cert(R6, H6, s6, 2, Fraction(10))
-    assert c6 is not None and check_certificate(R6, H6, 2, s6, Fraction(10), c6)
-    # Swap leaf indices (same tree with permuted leaf fees/order)
-    R6_swap = RootedTree(4, 0, (0, 0, 1, 1))
-    s6_swap = [Fraction(0), Fraction(0), Fraction(10), Fraction(10)]
-    assert orbit_region(R6_swap, H6, s6_swap, 2, "direct")[0] == reg6
-    print("[PASS] 6. Hub v (m=2) with two leaves (s=10): min=10, cert accepted")
+    # Explicitly run sourced DP at hub v=1 with child fold order [2, 3] vs [3, 2]
+    def fold_node_order(order: List[int]) -> Tuple[set, BudgetRegion, PatternQueue]:
+        child_tabs = {}
+        for u in order:
+            dists_u = direct_top_dists(2, H6[u], False)
+            w_u = R6.linear_weight(s6, u)
+            child_tabs[u] = dedup_by_key(
+                [(dist_to_hist_entries(w_u, d), ("seed", u, d)) for d in dists_u],
+                lambda sh: canon(sh[0]),
+            )
+        dists_v = direct_top_dists(2, H6[1], True)
+        w_v = R6.linear_weight(s6, 1)
+        cur = dedup_by_key(
+            [(dist_to_hist_entries(w_v, d), ("seed", 1, d)) for d in dists_v],
+            lambda sh: canon(sh[0]),
+        )
+        for u in order:
+            nxt = []
+            for p_hist, p_src in cur:
+                p_keys = [kv[0] for kv in p_hist]
+                for c_hist, c_src in child_tabs[u]:
+                    c_keys = [kv[0] for kv in c_hist]
+                    c_caps = [kv[1] for kv in c_hist]
+                    for M in table_choices(c_keys, p_hist, c_caps):
+                        nxt.append(
+                            (
+                                table_to_entries(p_keys, c_keys, M),
+                                ("join", p_src, c_src, p_keys, c_keys, table_to_coarse_cells(p_keys, c_keys, M)),
+                            )
+                        )
+            cur = dedup_by_key(nxt, lambda sh: canon(sh[0]))
+        keys = {canon(sh[0]) for sh in cur}
+        reg = branch_region([sh[0] for sh in cur])
+        assert reg.kind == "lower" and reg.q is not None
+        chosen = next(sh for sh in cur if hist_active_budget_ok(reg.q, sh[0]))
+        q_rep = replay_source(R6, s6, chosen[1], StageMetrics())
+        assert q_rep is not None
+        cert = merge_patterns([(p, k) for p, k in q_rep if p[1] > 0])
+        assert check_certificate(R6, H6, 2, s6, reg.q, cert)
+        return keys, reg, cert
+
+    keys_23, reg_23, _ = fold_node_order([2, 3])
+    keys_32, reg_32, _ = fold_node_order([3, 2])
+    assert keys_23 == keys_32, f"Child order swap changed canonical key set: {keys_23} vs {keys_32}"
+    assert reg_23 == reg_32 == lower_q(Fraction(10))
+    print("[PASS] 6. Hub v (m=2) explicit child fold order [2,3] vs [3,2] (fees 10, 3): same keys, min=10, both certs valid")
 
     # 7. Peak-pruning negative control: (4,4) vs (0,8) + (0,8), plus signed fractional cancellation
     # Tree: root 0 -> v=1 (H=2, s=0) -> leaves 2 (H=2, s=4), 3 (H=1, s=8)

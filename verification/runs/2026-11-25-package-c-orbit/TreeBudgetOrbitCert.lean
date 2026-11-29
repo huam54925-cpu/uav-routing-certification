@@ -1733,8 +1733,102 @@ theorem solveOrbitCert_pos_and_nodup {N : ℕ} (R : RootedTree (Fin N)) (H : Fin
     (∀ i, 0 < C.count i) ∧ Function.Injective C.row :=
   (solveOrbitCert_sound R H s m T C hC).2
 
+/-- If `orbitRegion R H s m = .allQ`, then the fleet size must be zero (`m = 0`). -/
+theorem orbitRegion_eq_allQ_imp_m_zero {N : ℕ} (R : RootedTree (Fin N)) (H : Fin N → ℕ)
+    (s : Fin N → ℚ) (m : ℕ) (hall : orbitRegion R H s m = .allQ) : m = 0 := by
+  by_contra hm
+  have hmpos : 0 < m := Nat.pos_of_ne_zero hm
+  have hfeas0 : TreeBudgetMatrix.MatrixFeasible R H m s 0 :=
+    orbitRegion_eq_allQ_spec R H s m hall 0
+  obtain ⟨hsum, _⟩ := (matrixFeasible_iff_root_split R H m s 0).mp hfeas0
+  -- Find a root child `u` with `H u > 0`.
+  have hex : ∃ u ∈ R.children R.root, 0 < H u := by
+    by_contra hno
+    push Not at hno
+    have h0 : ∀ u ∈ R.children R.root, H u = 0 := fun u hu => Nat.eq_zero_of_le_zero (hno u hu)
+    rw [Finset.sum_eq_zero h0] at hsum
+    omega
+  rcases hex with ⟨u, hu, huPos⟩
+  -- For any `T`, `MatrixFeasible` gives a candidate `e ∈ orbitTableDirect R H s m u`
+  -- with active cost `≤ T`. Since `orbitTableDirect` is finite, there is a uniform lower
+  -- bound on active costs across all entries of `orbitTableDirect R H s m u`!
+  -- Simpler: pick `T` strictly less than the minimum cost of every active type appearing
+  -- anywhere in `orbitTableDirect R H s m u`!
+  let allCosts : List ℚ :=
+    (orbitTableDirect R H s m u).flatMap fun e =>
+      e.filterMap fun kv => if kv.1.1 then some kv.1.2 else none
+  let minCost : ℚ := allCosts.foldl min 0
+  let T : ℚ := minCost - 1
+  have hT_lt : ∀ c ∈ allCosts, T < c := by
+    have hle : ∀ (l : List ℚ) (init : ℚ), ∀ c ∈ l, l.foldl min init ≤ c := by
+      intro l
+      induction l with
+      | nil => intro _ _ h; cases h
+      | cons hd tl ih =>
+        intro init c hc
+        simp only [List.foldl_cons]
+        rcases List.mem_cons.mp hc with rfl | htl
+        · have hle_init : ∀ (xs : List ℚ) (acc : ℚ), xs.foldl min acc ≤ acc := by
+            intro xs
+            induction xs with
+            | nil => intro acc; exact le_refl acc
+            | cons x xs ihx =>
+              intro acc
+              simp only [List.foldl_cons]
+              exact (ihx (min acc x)).trans (min_le_left acc x)
+          exact (hle_init tl (min init c)).trans (min_le_right init c)
+        · exact ih (min init hd) c htl
+    intro c hc
+    have := hle allCosts 0 c hc
+    dsimp only [T, minCost]
+    linarith
+  have hfeasT : TreeBudgetMatrix.MatrixFeasible R H m s T :=
+    orbitRegion_eq_allQ_spec R H s m hall T
+  have hchkT := (checkOrbitDirect_eq_true_iff R H s m T).mp (by
+    rw [checkOrbitDirect_eq_true_iff]; exact hfeasT)
+  -- Actually directly from `checkOrbitDirect_eq_true_iff`:
+  have hchkT' : checkOrbitDirect R H s m T = true :=
+    (checkOrbitDirect_eq_true_iff R H s m T).mpr hfeasT
+  unfold checkOrbitDirect at hchkT'
+  simp only [Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at hchkT'
+  obtain ⟨e, he, hok⟩ := hchkT'.2 u ((mem_childrenList R R.root u).mpr hu)
+  have heV : ValidHistEntries e := orbitTableDirect_valid R H s m u e he
+  have hne : u ≠ R.root := ((R.mem_children R.root u).mp hu).1
+  have hchild : ChildHist R H m s u (denoteHist e) :=
+    (orbitTableDirect_spec R H s m u hne (denoteHist e)).mp ⟨e, he, rfl⟩
+  rcases hchild with ⟨z, hz, hjeq⟩
+  have hcard : z.active.card = H u := compactRep_rootChild_active_card R H s u hu z hz
+  have hne_act : z.active.Nonempty := Finset.card_pos.mp (hcard.symm ▸ huPos)
+  rcases hne_act with ⟨i, hi⟩
+  have hmem_h : (true, z.cost i) ∈ denoteHist e := by
+    rw [← hjeq]
+    simp only [jointHist, Multiset.mem_map, Finset.mem_val, Finset.mem_univ, true_and]
+    exact ⟨i, by simp [jointType, hi]⟩
+  have hleT : z.cost i ≤ T :=
+    (histActiveBudgetOk_eq_true_iff T e heV).mp hok (z.cost i) hmem_h
+  have hmem_e : (true, z.cost i) ∈ e.map Prod.fst := by
+    have h1 : (true, z.cost i) ∈ (denoteHist e).toFinset := Multiset.mem_toFinset.mpr hmem_h
+    rw [denoteHist_toFinset e heV, List.mem_toFinset] at h1
+    exact h1
+  rcases List.mem_map.mp hmem_e with ⟨kv, hkv, hkveq⟩
+  have hmem_all : z.cost i ∈ allCosts := by
+    refine List.mem_flatMap.mpr ⟨e, he, List.mem_filterMap.mpr ⟨kv, hkv, ?_⟩⟩
+    rw [hkveq]; rfl
+  have hlt := hT_lt (z.cost i) hmem_all
+  linarith
+
+/-- Any zero-size certificate passing `checkCertificate` at budget `0` passes at every budget `T : ℚ`. -/
+theorem checkCertificate_of_size_zero {N : ℕ} (R : RootedTree (Fin N)) (H : Fin N → ℕ)
+    (m : ℕ) (s : Fin N → ℚ) (C : Certificate (Fin N)) (hsz : C.size = 0)
+    (h0 : checkCertificate R H m s 0 C = true) (T : ℚ) :
+    checkCertificate R H m s T C = true := by
+  rw [checkCertificate_eq_true_iff] at h0 ⊢
+  refine ⟨fun i => (Nat.not_lt_zero i.val (hsz ▸ i.isLt)).elim, h0.2.1, h0.2.2⟩
+
 /-- Main Integration Theorem 5: `solveOrbitOptCert` returns the exact three-state `BudgetRegion`
-together with an optimal compressed certificate whenever feasible. -/
+together with an optimal compressed certificate whenever feasible.
+In the `.allQ` case, the same empty certificate (`C.size = 0`) passes `checkCertificate`
+at every rational budget `T : ℚ`. -/
 theorem solveOrbitOptCert_spec {N : ℕ} (R : RootedTree (Fin N)) (H : Fin N → ℕ)
     (s : Fin N → ℚ) (m : ℕ) :
     (solveOrbitOptCert R H s m).1 = orbitRegion R H s m ∧
@@ -1744,7 +1838,8 @@ theorem solveOrbitOptCert_spec {N : ℕ} (R : RootedTree (Fin N)) (H : Fin N →
         (∀ T : ℚ, TreeBudgetMatrix.MatrixFeasible R H m s T ↔ q ≤ T)) ∧
     (orbitRegion R H s m = .allQ →
       ∃ C, (solveOrbitOptCert R H s m).2 = some C ∧
-        checkCertificate R H m s 0 C = true ∧
+        C.size = 0 ∧
+        (∀ T : ℚ, checkCertificate R H m s T C = true) ∧
         (∀ T : ℚ, TreeBudgetMatrix.MatrixFeasible R H m s T)) ∧
     (orbitRegion R H s m = .emptyQ →
       (solveOrbitOptCert R H s m).2 = none ∧
@@ -1761,15 +1856,96 @@ theorem solveOrbitOptCert_spec {N : ℕ} (R : RootedTree (Fin N)) (H : Fin N →
       rw [← holds_orbitRegion_iff_matrixFeasible, hq]
       rfl
   · intro hall
+    have hm0 : m = 0 := orbitRegion_eq_allQ_imp_m_zero R H s m hall
     have hfeas : TreeBudgetMatrix.MatrixFeasible R H m s 0 :=
       orbitRegion_eq_allQ_spec R H s m hall 0
     obtain ⟨C, hC⟩ := Option.isSome_iff_exists.mp (solveOrbitCert_complete R H s m 0 hfeas)
-    refine ⟨C, ?_, solveOrbitCert_checkCertificate R H s m 0 C hC,
+    have hchk0 := solveOrbitCert_checkCertificate R H s m 0 C hC
+    have hpos := (solveOrbitCert_pos_and_nodup R H s m 0 C hC).1
+    have hsum0 : (∑ i : Fin C.size, C.count i) = 0 := by
+      rw [← hm0]
+      exact ((checkCertificate_eq_true_iff ..).mp hchk0).2.1
+    have hsz : C.size = 0 := by
+      by_contra hne
+      have h0lt : 0 < C.size := Nat.pos_of_ne_zero hne
+      have hpos0 : 0 < C.count ⟨0, h0lt⟩ := hpos ⟨0, h0lt⟩
+      have hle : C.count ⟨0, h0lt⟩ ≤ ∑ i : Fin C.size, C.count i :=
+        Finset.single_le_sum (fun i _ => Nat.zero_le _) (Finset.mem_univ _)
+      omega
+    refine ⟨C, ?_, hsz, fun T => checkCertificate_of_size_zero R H m s C hsz hchk0 T,
       orbitRegion_eq_allQ_spec R H s m hall⟩
     unfold solveOrbitOptCert; simp [hall, hC]
   · intro hempty
     refine ⟨by unfold solveOrbitOptCert; simp [hempty],
       orbitRegion_eq_emptyQ_spec R H s m hempty⟩
+
+/-- Assemble a compressed `Certificate` from already-built root-child sourced tables
+without rebuilding any orbit tables. -/
+def assembleCertFromTables {N : ℕ} (R : RootedTree (Fin N)) (s : Fin N → ℚ) (T : ℚ)
+    (branchTables : List (Fin N × List (SourcedHist N))) : Option (Certificate (Fin N)) :=
+  match optFlatMap (fun ut => do
+    let sh ← ut.2.find? (fun sh => histActiveBudgetOk T sh.hist)
+    let q ← replaySource R s sh.source
+    return q.filter fun pk => decide (0 < pk.1 ut.1)) branchTables with
+  | none => none
+  | some allActive =>
+    let finalQ := mergePatterns allActive
+    some ⟨finalQ.length, fun i => (finalQ.get i).1, fun i => (finalQ.get i).2⟩
+
+/-- Single-pass optimal-budget certificate solver: builds each root child's `orbitTableSourced`
+at most once, computes the exact three-state `BudgetRegion` from those tables, and reuses the
+exact same tables to replay the optimal certificate. -/
+def solveOrbitOptCertSinglePass {N : ℕ} (R : RootedTree (Fin N)) (H : Fin N → ℕ)
+    (s : Fin N → ℚ) (m : ℕ) : BudgetRegion × Option (Certificate (Fin N)) :=
+  let us := childrenList R R.root
+  if (us.map H).sum = m then
+    let branchTables := us.map fun u => (u, orbitTableSourced R H s m u)
+    let reg := branchTables.foldl
+      (fun z ut => interRegion z (branchRegion (ut.2.map SourcedHist.hist))) .allQ
+    match reg with
+    | .emptyQ => (.emptyQ, none)
+    | .allQ => (.allQ, assembleCertFromTables R s 0 branchTables)
+    | .lower q => (.lower q, assembleCertFromTables R s q branchTables)
+  else (.emptyQ, none)
+
+theorem optFlatMap_map_arg {α β γ : Type*} (g : α → β) (f : β → Option (List γ)) (xs : List α) :
+    optFlatMap f (xs.map g) = optFlatMap (fun x => f (g x)) xs := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    simp only [List.map_cons, optFlatMap, ih]
+
+/-- Exact equivalence of the single-pass optimal solver with `solveOrbitOptCert`:
+both the three-state `BudgetRegion` and the returned `Option (Certificate (Fin N))` are
+identically equal. -/
+theorem solveOrbitOptCertSinglePass_eq_solveOrbitOptCert {N : ℕ}
+    (R : RootedTree (Fin N)) (H : Fin N → ℕ) (s : Fin N → ℚ) (m : ℕ) :
+    solveOrbitOptCertSinglePass R H s m = solveOrbitOptCert R H s m := by
+  unfold solveOrbitOptCertSinglePass solveOrbitOptCert orbitRegion
+  dsimp only
+  by_cases hsum : ((childrenList R R.root).map H).sum = m
+  · rw [if_pos hsum, if_pos hsum]
+    have hreg :
+        ((childrenList R R.root).map fun u => (u, orbitTableSourced R H s m u)).foldl
+          (fun z ut => interRegion z (branchRegion (ut.2.map SourcedHist.hist))) .allQ =
+        (childrenList R R.root).foldl
+          (fun z u => interRegion z (branchRegion (orbitTableDirect R H s m u))) .allQ := by
+      simp only [List.foldl_map, orbitTableSourced_map_hist]
+    have hasm : ∀ T : ℚ,
+        assembleCertFromTables R s T
+          ((childrenList R R.root).map fun u => (u, orbitTableSourced R H s m u)) =
+        solveOrbitCert R H s m T := by
+      intro T
+      unfold assembleCertFromTables solveOrbitCert
+      dsimp only
+      rw [if_pos hsum, optFlatMap_map_arg]
+    rw [hreg]
+    cases (childrenList R R.root).foldl
+        (fun z u => interRegion z (branchRegion (orbitTableDirect R H s m u))) .allQ with
+    | emptyQ => rfl
+    | allQ => simp only [hasm 0]
+    | lower q => simp only [hasm q]
+  · simp [hsum]
 
 end RootCertAssembly
 
@@ -1779,7 +1955,9 @@ end RootCertAssembly
 #print axioms solveOrbitCert_eq_none_iff
 #print axioms solveOrbitCert_checkCertificate
 #print axioms solveOrbitCert_pos_and_nodup
+#print axioms orbitRegion_eq_allQ_imp_m_zero
 #print axioms solveOrbitOptCert_spec
+#print axioms solveOrbitOptCertSinglePass_eq_solveOrbitOptCert
 
 end UAVProof.TreeBudgetOrbitPrototype
 
