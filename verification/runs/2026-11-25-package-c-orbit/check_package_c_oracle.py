@@ -356,6 +356,8 @@ class StageMetrics:
     seeds_raw: int = 0
     seeds_unique: int = 0
     join_tables: int = 0
+    # Count outputs of nonempty child prefixes, before any dedup and by distinct key.
+    # Seeds (including leaves) have their own counters.
     candidates_raw: int = 0
     candidates_unique: int = 0
     replay_segments: int = 0
@@ -395,8 +397,8 @@ def run_orbit_dp(
                             ms = table_choices(c_keys, p, c_caps)
                             metrics.join_tables += len(ms)
                             joined = [table_to_entries(p_keys, c_keys, M) for M in ms]
+                            metrics.candidates_raw += len(joined)
                             nxt_raw.extend(dedup_by_key(joined, canon))
-                    metrics.candidates_raw += len(nxt_raw)
                     cur = dedup_by_key(nxt_raw, canon)
                     metrics.candidates_unique += len(cur)
                 tables[v] = cur
@@ -404,9 +406,10 @@ def run_orbit_dp(
             else:
                 metrics.seeds_unique += len(set(canon(e) for e in raw_seeds))
                 out = []
+                keys_by_prefix = [set() for _ in child_tabs]
                 for s0 in raw_seeds:
                     cur = [s0]
-                    for ct in child_tabs:
+                    for prefix_keys, ct in zip(keys_by_prefix, child_tabs):
                         nxt = []
                         for p in cur:
                             p_keys = [kv[0] for kv in p]
@@ -418,9 +421,10 @@ def run_orbit_dp(
                                 for M in ms:
                                     nxt.append(table_to_entries(p_keys, c_keys, M))
                         metrics.candidates_raw += len(nxt)
+                        prefix_keys.update(canon(e) for e in nxt)
                         cur = nxt
                     out.extend(cur)
-                metrics.candidates_unique += len(set(canon(e) for e in out))
+                metrics.candidates_unique += sum(len(keys) for keys in keys_by_prefix)
                 tables[v] = out
                 return out
         elif mode == "direct":
@@ -439,8 +443,8 @@ def run_orbit_dp(
                         ms = table_choices(c_keys, p, c_caps)
                         metrics.join_tables += len(ms)
                         joined = [table_to_entries(p_keys, c_keys, M) for M in ms]
+                        metrics.candidates_raw += len(joined)
                         nxt_raw.extend(dedup_by_key(joined, canon))
-                metrics.candidates_raw += len(nxt_raw)
                 cur = dedup_by_key(nxt_raw, canon)
                 metrics.candidates_unique += len(cur)
             tables[v] = cur
@@ -468,8 +472,8 @@ def run_orbit_dp(
                             )
                             for M in ms
                         ]
+                        metrics.candidates_raw += len(joined)
                         nxt_raw.extend(dedup_by_key(joined, lambda sh: canon(sh[0])))
-                metrics.candidates_raw += len(nxt_raw)
                 cur = dedup_by_key(nxt_raw, lambda sh: canon(sh[0]))
                 metrics.candidates_unique += len(cur)
             tables[v] = cur
@@ -842,6 +846,8 @@ def run_stage_metrics() -> None:
     cases = [
         ("two_leaves_neg_m2", RootedTree(3, 0, (0, 0, 0)), [0, 1, 1], [Fraction(0), Fraction(-3), Fraction(-2)], 2),
         ("hub_two_leaves_m2", RootedTree(4, 0, (0, 0, 1, 1)), [0, 2, 1, 1], [Fraction(0), Fraction(0), Fraction(10), Fraction(10)], 2),
+        # One join can map six relative matchings to five distinct histograms.
+        ("join_collision_m3", RootedTree(4, 0, (0, 0, 1, 1)), [0, 3, 3, 3], [Fraction(0), Fraction(0), Fraction(1), Fraction(1)], 3),
         ("peak_pruning_m2", RootedTree(4, 0, (0, 0, 1, 1)), [0, 2, 2, 1], [Fraction(0), Fraction(0), Fraction(4), Fraction(8)], 2),
         ("chain4_m3", RootedTree(4, 0, (0, 0, 1, 2)), [0, 3, 2, 2], [Fraction(0), Fraction(1), Fraction(-1, 2), Fraction(2)], 3),
         ("star5_m4", RootedTree(5, 0, (0, 0, 0, 1, 1)), [0, 2, 2, 2, 2], [Fraction(0), Fraction(1), Fraction(-2), Fraction(3), Fraction(1)], 4),
@@ -851,6 +857,7 @@ def run_stage_metrics() -> None:
     print("-" * len(header))
     for name, R, H, s, m in cases:
         regs = []
+        prefix_key_counts = []
         for mode in ("baseline", "dedup", "direct", "replay"):
             reg, met = orbit_region(R, H, s, m, mode)
             regs.append(reg)
@@ -858,11 +865,16 @@ def run_stage_metrics() -> None:
                 cert, met_cert = solve_orbit_cert(R, H, s, m, reg.q)
                 assert cert is not None and check_certificate(R, H, m, s, reg.q, cert)
                 met = met_cert
+            # Each legal transport table produces one raw candidate. Dedup preserves
+            # the reachable keys at every (vertex, child prefix) across all four modes.
+            assert met.candidates_raw == met.join_tables, (name, mode, met)
+            prefix_key_counts.append(met.candidates_unique)
             reg_str = reg.kind if reg.q is None else f"lower({reg.q})"
             print(
                 f"{name:<20} {mode:<10} {met.seeds_raw:>8} {met.seeds_unique:>9} {met.join_tables:>7} "
                 f"{met.candidates_raw:>8} {met.candidates_unique:>8} {met.replay_segments:>9} {met.cert_rows:>8} {reg_str:<12}"
             )
+        assert len(set(prefix_key_counts)) == 1, (name, prefix_key_counts)
         assert len(set(regs)) == 1, f"Region mismatch across modes on {name}: {regs}"
 
 

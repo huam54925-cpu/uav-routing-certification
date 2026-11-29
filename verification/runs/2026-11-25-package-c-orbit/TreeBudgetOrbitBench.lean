@@ -6,7 +6,8 @@ import LeanCompletion.UAV.TreeBudgetBranchExamples
 
 Runs the actual compiled Lean 4 entry points (`checkOrbitDirect`, `orbitRegion`,
 `solveOrbitOptCertSinglePass`, and `TreeBudgetCertificate.checkCertificate`)
-and measures wall-clock time, table-build count, and compressed certificate size on:
+and reports elapsed milliseconds for decision, region and optimal solve, plus the returned
+certificate size and the result of a separate, untimed certificate check. Cases include
 1. Two leaves with negative costs (`centerThree`, fees `-3, -2`, `m = 2`)
 2. Hub with two distinct-fee leaves (`hubTree`, `10, 3` vs `3, 10`, `m = 2`)
 3. High-duplicate-type instance (`hubTree`, uniform leaf fees `5, 5, 5`, `H = [0,4,2,2,2]`, `m = 4`)
@@ -27,21 +28,21 @@ def fmtReg : BudgetRegion → String
 
 def runCase {N : ℕ} (name : String) (R : RootedTree (Fin N)) (H : Fin N → ℕ)
     (s : Fin N → ℚ) (m : ℕ) (testBudget : ℚ) : IO Unit := do
-  -- 1. Decision (`checkOrbitDirect`) — 1 table-build round (strict via IO.Ref)
+  -- 1. Decision (`checkOrbitDirect`) (timed via IO.Ref)
   let decRef ← IO.mkRef false
   let t0 ← IO.monoNanosNow
   let dec := checkOrbitDirect R H s m testBudget
   decRef.set dec
   let t1 ← IO.monoNanosNow
   let dec ← decRef.get
-  -- 2. Exact minimum budget (`orbitRegion`) — 1 table-build round (strict via IO.Ref)
+  -- 2. Exact minimum budget (`orbitRegion`) (timed via IO.Ref)
   let regRef ← IO.mkRef BudgetRegion.emptyQ
   let t2 ← IO.monoNanosNow
   let reg := orbitRegion R H s m
   regRef.set reg
   let t3 ← IO.monoNanosNow
   let reg ← regRef.get
-  -- 3. Single-pass optimal certificate (`solveOrbitOptCertSinglePass`) — 1 table-build round
+  -- 3. Single-pass optimal certificate (`solveOrbitOptCertSinglePass`)
   let spRef ← IO.mkRef (BudgetRegion.emptyQ, (none : Option (Certificate (Fin N))))
   let t4 ← IO.monoNanosNow
   let sp := solveOrbitOptCertSinglePass R H s m
@@ -56,7 +57,7 @@ def runCase {N : ℕ} (name : String) (R : RootedTree (Fin N)) (H : Fin N → �
   let msDec := (t1 - t0).toFloat / 1e6
   let msReg := (t3 - t2).toFloat / 1e6
   let msSP := (t5 - t4).toFloat / 1e6
-  IO.println s!"{name} | dec({testBudget})={dec} ({msDec}ms, 1 round) | reg={fmtReg reg} ({msReg}ms, 1 round) | optSP: reg={fmtReg regSP}, rows={certRows}, checkCert={chkOk} ({msSP}ms, 1 round)"
+  IO.println s!"{name} | dec({testBudget})={dec} ({msDec}ms) | reg={fmtReg reg} ({msReg}ms) | optSP: reg={fmtReg regSP}, rows={certRows}, solveMs={msSP}, checkCert={chkOk}"
 
 def main : IO Unit := do
   IO.println "=== Lean 4 Real Executable Benchmark (checkOrbitDirect / orbitRegion / solveOrbitOptCertSinglePass) ==="

@@ -532,7 +532,7 @@ All nine outputs are subsets of `{propext, Classical.choice, Quot.sound}` with n
 1. **V · Spec Closure (`TreeBudgetOrbitCert.lean` + `TreeBudgetOrbitOptimizeBridge.lean`)**:
    - `.allQ` universal-budget certificate (`TreeBudgetOrbitCert.lean`):
      - `orbitRegion_eq_allQ_imp_m_zero`: `orbitRegion R H s m = .allQ → m = 0`;
-     - `checkCertificate_of_size_zero`: `C.size = 0 → m = 0 → checkCertificate R H m s T C = true` for all `T : ℚ`;
+     - `checkCertificate_of_size_zero`: `C.size = 0 → checkCertificate R H m s 0 C = true → checkCertificate R H m s T C = true` for all `T : ℚ`. Acceptance at zero supplies the total multiplicity and non-root column equations.
      - Strengthened `solveOrbitOptCert_spec`: in the `.allQ` branch, the returned certificate `C` satisfies `C.size = 0 ∧ ∀ T : ℚ, checkCertificate R H m s T C = true`.
    - Equivalence with legacy `TreeBudgetSubtreeBudgetProfile.optimize` (`TreeBudgetOrbitOptimizeBridge.lean`):
      - `optimumToRegion : Optimum α → BudgetRegion` (certificate-erasing projection);
@@ -549,6 +549,7 @@ All nine outputs are subsets of `{propext, Classical.choice, Quot.sound}` with n
    - Exact behavioral equivalence: `solveOrbitOptCertSinglePass_eq_solveOrbitOptCert : solveOrbitOptCertSinglePass R H s m = solveOrbitOptCert R H s m`.
 4. **E · Experiment & Regression Closure (`check_package_c_oracle.py` + `TreeBudgetOrbitBench.lean`)**:
    - Fixed Case 6 child-order-swap regression in `check_package_c_oracle.py`: explicitly folds `[2, 3]` vs `[3, 2]` at hub `v = 1` (`H = [0, 2, 1, 1]`, `s = [0, 0, 10, 3]`, `m = 2`), verifying identical canonical key sets, `min = 10`, and `check_certificate` passing for both orders (`8/8` fixed regressions + `175/175` small-instance oracle cases passed in `0.04s`).
+   - The following seven measurements are historical single samples from `27f52d0`. The timer for `optSP` ends before `checkCertificate` runs. The runner calls the typed certificate checker. The raw-bit verifier is covered by the bridge theorem. The “1 round” label in the original output described the algorithm and was printed as a literal. With no root children, the single-pass solver builds zero child tables. The Lean hub pair exchanges the leaf fees on the fixed tree. The Python regression above reverses child traversal on the same input.
    - Added real Lean 4 executable benchmark `TreeBudgetOrbitBench.lean` (strict `IO.Ref`-forced timing) invoking `checkOrbitDirect`, `orbitRegion`, `solveOrbitOptCertSinglePass`, and `checkCertificate`:
      - `two_leaves_neg_m2`: `dec(-2)=true` (`12.81ms`), `reg=lower(-2)` (`2.25ms`), `optSP: rows=2, checkCert=true` (`11.68ms`, 1 round)
      - `hub_order_10_3_m2`: `dec(10)=true` (`10.18ms`), `reg=lower(10)` (`0.17ms`), `optSP: rows=2, checkCert=true` (`11.48ms`, 1 round)
@@ -569,3 +570,7 @@ All nine outputs are subsets of `{propext, Classical.choice, Quot.sound}` with n
   - `zipMass_length_bound`, `exC4_empty_with_unused_keys`: `[propext, Quot.sound]`; `refineTransport_length_bound`: `[propext, Classical.choice, Quot.sound]`.
 - `lake env lean --run TreeBudgetOrbitBench.lean`: `BENCH_EXIT=0`.
 - `python check_package_c_oracle.py`: `EXIT_CODE=0`, `ALL CHECKS PASSED in 0.04s`.
+
+### Counting candidates across the four Python modes
+
+`CandRaw` counts every histogram emitted by a transport table before per-pair or per-prefix deduplication. `CandUniq` sums distinct canonical keys for each vertex and nonempty child prefix across all seeds reaching that prefix. Seeds are counted separately. The script checks `CandRaw == Tables` and agreement on `CandUniq` across the four modes. The `join_collision_m3` case exercises multiple tables for one histogram. On `star5_m4`, baseline and direct seeds both reach six distinct keys summed over the nonempty prefixes, after generating 756 and seven transport tables respectively. These are counts from the Python implementations.

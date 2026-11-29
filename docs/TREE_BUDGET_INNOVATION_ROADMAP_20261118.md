@@ -6,7 +6,7 @@
 
 实施追踪：[计划 A — #24](https://github.com/huam54925-cpu/uav-routing-certification/issues/24) · [计划 B — #25](https://github.com/huam54925-cpu/uav-routing-certification/issues/25) · [计划 C — #26](https://github.com/huam54925-cpu/uav-routing-certification/issues/26)。总览继续由 [#15](https://github.com/huam54925-cpu/uav-routing-certification/issues/15) 协调；本页 A0–A4、B0–B4、C0–C4 是阶段编号的统一定义。
 
-本文最初随 `3389ea7` 发布为研究计划，该文档批次未执行 Lean 或 Python 试验。随后优先实施 [A0–A2](TREE_BUDGET_SPARSE_CERTIFICATES_STATUS.md)，保存为独立本地提交 `87cb4e0`，再实施 [A3 与实际编码长度](TREE_BUDGET_SPARSE_WIRE_STATUS.md)。新增运行和剩余位时间义务各自单列。下文“建议接口”是原计划名称，实际声明名以验收记录及源码为准；B/C 仍为计划。
+本文最初随 `3389ea7` 发布为研究计划，该文档批次未执行 Lean 或 Python 试验。随后优先实施 [A0–A2](TREE_BUDGET_SPARSE_CERTIFICATES_STATUS.md)，保存为独立本地提交 `87cb4e0`，再实施 [A3 与实际编码长度](TREE_BUDGET_SPARSE_WIRE_STATUS.md)。新增运行和剩余位时间义务各自单列。下文“建议接口”是原计划名称，实际声明名以验收记录及源码为准；B 的进展见 #25。C 已交付整树商求解器、三态最优预算与可检查的压缩证书，C4 已得单次运输细化的片段数上界。后文保留原计划，当前范围见 [Round 13–16 验收记录](../verification/runs/2026-11-25-package-c-orbit/RUN_RECORD.md) 和 [#26](https://github.com/huam54925-cpu/uav-routing-certification/issues/26)。
 
 三项计划围绕同一个问题展开：**哪些可行解可以短表示，哪些边界信息不能丢失，以及哪些路线标签可以安全消除？** 它们分别产生证书规模定理、接口下界和算法改进；不把更多成本常数、更多状态文档或更大的模型范围本身作为创新成果。
 
