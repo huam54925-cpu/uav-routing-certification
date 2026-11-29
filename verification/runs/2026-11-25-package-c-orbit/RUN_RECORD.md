@@ -635,3 +635,306 @@ the two selected-forest inequalities. Two defects in the inherited Python draft
 were fixed: Windows console encoding and unpacking sourced candidates during
 the signed-alphabet check. Python results are independent executable checks, not
 substitutes for the Lean theorems.
+
+## Round 18 — Counted entries and paired native experiment (2026-11-29)
+
+`TreeBudgetC4EntryStats.lean` composes the counted enumerator, shared-key deduplication
+and counted replay in the same traversal that constructs the returned lists. The
+statistics record sits outside the optional certificate. Thus `emptyQ` retains all
+forward work performed before failure. Both the result's region and the actual ordered
+certificate erase exactly to the original entry:
+
+```
+(solveOrbitOptCertCounted R H s m).1 = solveOrbitOptCert R H s m
+(solveOrbitOptCertSinglePassCounted R H s m).1 = solveOrbitOptCertSinglePass R H s m
+```
+
+`TreeBudgetC4EntryCalls.lean` projects the four call fields from these executions,
+proves that the local joins add no table-builder entries, and sums the actual recursive
+entry events using subtree cardinalities. Its six principal theorems prove the
+following table; no counts are reconstructed from the answer's region at runtime.
+
+| Regime | Two-pass root (direct, sourced) | Single-pass root | Two-pass all nodes | Single-pass all nodes |
+| --- | --- | --- | --- | --- |
+| Root mass mismatch | (0, 0) | (0, 0) | (0, 0) | (0, 0) |
+| Compatible, `emptyQ` | (k, 0) | (0, k) | (N-1, 0) | (0, N-1) |
+| Compatible, `allQ` or `lower q` | (k, k) | (0, k) | (N-1, N-1) | (0, N-1) |
+
+Both modules compiled with exit code 0 and zero warnings; all eight principal axiom
+audits contain only the three allowed axioms. The benchmark driver also compiled with
+exit code 0 and zero warnings. Its two deep-tree construction audits have only allowed
+axioms. The driver's first ten-case executable statistics check passed, and every
+field was independently compared with the Python implementation, including ordered
+certificate entries, all forward counters and all eight selected-forest totals.
+The eight certificate-producing inputs passed both `checkCertificate` and Package A's
+raw-bit `verify (encodeSpecified m raw) (encodeCert C)`, including the empty certificate.
+For the two `none` results, these checker fields are `null`, not claimed passes.
+
+The strengthened `deep_infeasible_hub` has seven vertices, parents
+`[0,0,1,1,1,1,5]`, demands `[0,4,2,2,2,0,1]`, fees `[0,0,5,5,5,0,7]`, and mass 4.
+The hub folds three nontrivial leaf tables before the zero-demand ancestor with a
+positive-demand descendant makes the result infeasible. Both modes enumerate 36 tables
+(`A=36, B=36, D=16`, 94 table calls, 403 row calls). The sourced mode creates 45 logical
+source nodes before failure; the direct-only failed mode creates none.
+
+### Measurement and interpretation
+
+`TreeBudgetC4PairedBench.lean` provides `noop`, `stats CASE`, `two-opt CASE REPS` and
+`one-opt CASE REPS`. Timed runs call the unchanged, uninstrumented original entries.
+Every iteration reads its inputs through `IO.Ref`, stores the answer through `IO.Ref`,
+and forces the same complete ordered certificate and region. `solveNs` stops after
+the solve; `solvePlusMaterializeCertNs` also includes materialization and JSON
+serialization. Certificate checking runs separately from these timers.
+
+`run_c4_round18_bench.py` builds native Windows C with the pinned Lean compiler and
+`leanc -O3`, retaining the entire dependency-initialization closure. Custom modules
+are regenerated together as C and `.olean` under one explicit module root in scratch;
+their public import names therefore agree with their initializer symbols. Generated C
+is never edited. Cached outputs are checked against their recorded input and output
+hashes. The locally reused Package A sources match the published repository byte for
+byte; the development project and publication project pin the same Mathlib revision
+`5450b53e5ddc75d46418fabb605edbf36bd0beb6`.
+
+Each input uses 15 independently shuffled two-mode timing pairs, with five solves per
+process. Reported timing medians and IQRs summarize those 15 per-process means, in
+nanoseconds per solve. Paired differences are **single-pass minus two-pass**. Memory is
+a separate 15-pair experiment with a fresh process and one solve per mode, querying
+Win32 `PROCESS_MEMORY_COUNTERS.PeakWorkingSetSize` in bytes. It includes executable and
+module initialization, solving and result serialization. The same executable's `noop`
+peak is reported separately; it is not silently subtracted from the measured peaks.
+
+`sourcedNodesCreated` counts logical source constructors. The two
+`summed*AtReturn` fields sum logical entries/unfolded source sizes over recursive
+table returns; they are neither simultaneously live object counts nor physical memory.
+Selected-forest counters exclude discarded candidates. Forward counters include them.
+Canonical comparisons and whole-key probes describe the proved shared-key refinement;
+they are operation counts, not a claim about machine instructions or rational bit cost.
+`wireBytes` is the ceiling of the Package A certificate bit length divided by eight;
+`resultJsonBytes` separately reports UTF-8 JSON size.
+
+
+The completed native run started at **2026-11-29 16:49:37 JST** on an Intel Core
+i7-14650HX (24 logical CPUs), Windows 11 build 26200, Python 3.13.4, Lean
+4.30.0-rc2 (`3dc1a088b6d2d8eafe25a7cd7ec7b58d731bd7cc`) and clang 19.1.2.
+The `-O3` executable links 8,407 unmodified generated C modules. Native build and
+full experiment both exited 0. No Lean or C compiler processes were running during
+measurement. All ten native statistics results again matched the independent oracle.
+The empty-driver peak working set had median **49,647,616 bytes**, IQR **34,816 bytes**
+(Q1 49,635,328; Q3 49,670,144).
+
+Executable SHA256:
+`d40668e2d60e617dae0a3a0c11292699bcbe8902ca6a12a97b17ad5946c43f8a`.
+The raw per-pair values, randomized orders, source hashes, dependency pins and native
+build provenance remain local under `%LOCALAPPDATA%/brain/c4-round18/scratch/` in
+`paired-results.json`, its timestamped archive, `native-stats.json`, and `native-build.json`.
+They are deliberately excluded from the repository; the following are curated tables.
+
+### Round 18 actual native measurements
+
+Median [IQR]; paired delta = one-opt minus two-opt. All values come from the completed 15-pair run.
+
+#### Solve time (microseconds)
+
+| Case | two-opt median [IQR] | one-opt median [IQR] | paired delta median [IQR] |
+|---|---:|---:|---:|
+| depot_only_m0 | 3.24 [0.75] | 2.56 [0.31] | -0.70 [0.80] |
+| two_leaves_neg_m2 | 16.36 [1.02] | 12.34 [0.69] | -3.88 [1.99] |
+| root_mismatch | 1.24 [0.35] | 0.84 [0.12] | -0.44 [0.37] |
+| hub_order_10_3_m2 | 182.96 [4.02] | 160.00 [9.69] | -23.28 [10.02] |
+| hub_order_3_10_m2 | 181.20 [27.41] | 159.62 [10.78] | -25.80 [29.51] |
+| dup_rich_uniform_m4 | 378.42 [34.34] | 260.42 [12.14] | -114.48 [33.48] |
+| distinct_prime_m4 | 1085.72 [82.29] | 615.72 [29.62] | -470.00 [129.17] |
+| signed_path_m2 | 95.50 [5.60] | 81.20 [4.10] | -12.50 [7.50] |
+| deep_infeasible_hub | 120.22 [7.67] | 134.92 [9.80] | 15.48 [6.69] |
+| join_collision_m3 | 236.46 [10.88] | 150.86 [8.95] | -85.60 [9.41] |
+
+#### Solve plus ordered certificate and JSON materialization (microseconds)
+
+| Case | two-opt median [IQR] | one-opt median [IQR] | paired delta median [IQR] |
+|---|---:|---:|---:|
+| depot_only_m0 | 7.40 [1.11] | 6.52 [1.10] | -0.70 [1.70] |
+| two_leaves_neg_m2 | 24.30 [1.60] | 20.68 [0.87] | -3.44 [3.01] |
+| root_mismatch | 5.50 [0.59] | 5.08 [0.41] | -0.38 [0.89] |
+| hub_order_10_3_m2 | 191.96 [3.82] | 169.44 [10.02] | -21.34 [10.55] |
+| hub_order_3_10_m2 | 189.64 [29.18] | 170.04 [11.30] | -26.18 [30.84] |
+| dup_rich_uniform_m4 | 387.50 [35.65] | 270.04 [13.64] | -113.80 [35.98] |
+| distinct_prime_m4 | 1095.32 [82.78] | 624.78 [29.20] | -470.54 [130.56] |
+| signed_path_m2 | 103.72 [5.92] | 90.06 [4.41] | -10.88 [8.38] |
+| deep_infeasible_hub | 123.42 [7.97] | 137.86 [10.11] | 15.34 [6.27] |
+| join_collision_m3 | 243.06 [10.19] | 157.98 [8.85] | -85.96 [9.72] |
+
+#### Fresh-process PeakWorkingSetSize (bytes)
+
+| Case | two-opt median [IQR] | one-opt median [IQR] | paired delta median [IQR] |
+|---|---:|---:|---:|
+| depot_only_m0 | 49,750,016 [18,432] | 49,750,016 [20,480] | 0 [36,864] |
+| two_leaves_neg_m2 | 49,799,168 [20,480] | 49,799,168 [16,384] | 0 [32,768] |
+| root_mismatch | 49,737,728 [12,288] | 49,733,632 [18,432] | 0 [22,528] |
+| hub_order_10_3_m2 | 49,827,840 [20,480] | 49,831,936 [20,480] | 0 [34,816] |
+| hub_order_3_10_m2 | 49,827,840 [20,480] | 49,836,032 [8,192] | 4,096 [18,432] |
+| dup_rich_uniform_m4 | 49,868,800 [26,624] | 49,876,992 [22,528] | 0 [24,576] |
+| distinct_prime_m4 | 49,901,568 [18,432] | 49,897,472 [16,384] | -4,096 [20,480] |
+| signed_path_m2 | 49,823,744 [12,288] | 49,827,840 [10,240] | 8,192 [22,528] |
+| deep_infeasible_hub | 49,782,784 [18,432] | 49,827,840 [20,480] | 24,576 [38,912] |
+| join_collision_m3 | 49,852,416 [12,288] | 49,852,416 [18,432] | 0 [36,864] |
+
+
+
+#### Actual table-builder entries
+
+Pairs below are (direct, sourced).
+
+| Case | Region | two root | two nodes | one root | one nodes |
+|---|---|---:|---:|---:|---:|
+| depot_only_m0 | allQ | (0, 0) | (0, 0) | (0, 0) | (0, 0) |
+| two_leaves_neg_m2 | lower | (2, 2) | (2, 2) | (0, 2) | (0, 2) |
+| root_mismatch | emptyQ | (0, 0) | (0, 0) | (0, 0) | (0, 0) |
+| hub_order_10_3_m2 | lower | (1, 1) | (4, 4) | (0, 1) | (0, 4) |
+| hub_order_3_10_m2 | lower | (1, 1) | (4, 4) | (0, 1) | (0, 4) |
+| dup_rich_uniform_m4 | lower | (1, 1) | (4, 4) | (0, 1) | (0, 4) |
+| distinct_prime_m4 | lower | (1, 1) | (4, 4) | (0, 1) | (0, 4) |
+| signed_path_m2 | lower | (1, 1) | (3, 3) | (0, 1) | (0, 3) |
+| deep_infeasible_hub | emptyQ | (1, 0) | (6, 0) | (0, 1) | (0, 6) |
+| join_collision_m3 | lower | (1, 1) | (4, 4) | (0, 1) | (0, 4) |
+
+#### Actual forward enumeration
+
+| Case | Mode | pairs | table calls | table branches | row starts | row calls | row branches | emitted A |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| depot_only_m0 | two | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| depot_only_m0 | one | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| two_leaves_neg_m2 | two | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| two_leaves_neg_m2 | one | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| root_mismatch | two | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| root_mismatch | one | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| hub_order_10_3_m2 | two | 8 | 26 | 18 | 16 | 68 | 52 | 10 |
+| hub_order_10_3_m2 | one | 4 | 13 | 9 | 8 | 34 | 26 | 5 |
+| hub_order_3_10_m2 | two | 8 | 26 | 18 | 16 | 68 | 52 | 10 |
+| hub_order_3_10_m2 | one | 4 | 13 | 9 | 8 | 34 | 26 | 5 |
+| dup_rich_uniform_m4 | two | 32 | 186 | 154 | 114 | 788 | 674 | 72 |
+| dup_rich_uniform_m4 | one | 16 | 93 | 77 | 57 | 394 | 337 | 36 |
+| distinct_prime_m4 | two | 48 | 392 | 344 | 252 | 1548 | 1296 | 140 |
+| distinct_prime_m4 | one | 24 | 196 | 172 | 126 | 774 | 648 | 70 |
+| signed_path_m2 | two | 8 | 18 | 10 | 10 | 60 | 50 | 8 |
+| signed_path_m2 | one | 4 | 9 | 5 | 5 | 30 | 25 | 4 |
+| deep_infeasible_hub | two | 17 | 94 | 77 | 58 | 403 | 345 | 36 |
+| deep_infeasible_hub | one | 17 | 94 | 77 | 58 | 403 | 345 | 36 |
+| join_collision_m3 | two | 38 | 158 | 120 | 100 | 560 | 460 | 58 |
+| join_collision_m3 | one | 19 | 79 | 60 | 50 | 280 | 230 | 29 |
+
+#### Actual forward key accounting
+
+| Case | Mode | raw seeds | unique seeds | A | B | D | A-B | B-D | canon comparisons | key probes |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| depot_only_m0 | two | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| depot_only_m0 | one | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| two_leaves_neg_m2 | two | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 4 | 0 |
+| two_leaves_neg_m2 | one | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 0 |
+| root_mismatch | two | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| root_mismatch | one | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| hub_order_10_3_m2 | two | 8 | 8 | 10 | 10 | 10 | 0 | 0 | 24 | 6 |
+| hub_order_10_3_m2 | one | 4 | 4 | 5 | 5 | 5 | 0 | 0 | 12 | 3 |
+| hub_order_3_10_m2 | two | 8 | 8 | 10 | 10 | 10 | 0 | 0 | 24 | 6 |
+| hub_order_3_10_m2 | one | 4 | 4 | 5 | 5 | 5 | 0 | 0 | 12 | 3 |
+| dup_rich_uniform_m4 | two | 14 | 14 | 72 | 72 | 32 | 0 | 40 | 248 | 268 |
+| dup_rich_uniform_m4 | one | 7 | 7 | 36 | 36 | 16 | 0 | 20 | 124 | 134 |
+| distinct_prime_m4 | two | 14 | 14 | 140 | 140 | 138 | 0 | 2 | 772 | 3572 |
+| distinct_prime_m4 | one | 7 | 7 | 70 | 70 | 69 | 0 | 1 | 386 | 1786 |
+| signed_path_m2 | two | 8 | 8 | 8 | 8 | 8 | 0 | 0 | 20 | 6 |
+| signed_path_m2 | one | 4 | 4 | 4 | 4 | 4 | 0 | 0 | 10 | 3 |
+| deep_infeasible_hub | two | 9 | 9 | 36 | 36 | 16 | 0 | 20 | 125 | 134 |
+| deep_infeasible_hub | one | 9 | 9 | 36 | 36 | 16 | 0 | 20 | 125 | 134 |
+| join_collision_m3 | two | 16 | 16 | 58 | 56 | 34 | 2 | 22 | 176 | 194 |
+| join_collision_m3 | one | 8 | 8 | 29 | 28 | 17 | 1 | 11 | 88 | 97 |
+
+#### Logical source and replay observations
+
+Summed return counts are summed over all recursive builder returns, not simultaneous live heap sizes.
+
+| Case | Mode | source nodes created | summed returned entries | summed unfolded nodes | replay raw segments | certificate rows |
+|---|---|---:|---:|---:|---:|---:|
+| depot_only_m0 | two | 0 | 0 | 0 | 0 | 0 |
+| depot_only_m0 | one | 0 | 0 | 0 | 0 | 0 |
+| two_leaves_neg_m2 | two | 2 | 2 | 2 | 0 | 2 |
+| two_leaves_neg_m2 | one | 2 | 2 | 2 | 0 | 2 |
+| root_mismatch | two | 0 | 0 | 0 | 0 | 0 |
+| root_mismatch | one | 0 | 0 | 0 | 0 | 0 |
+| hub_order_10_3_m2 | two | 9 | 5 | 17 | 6 | 2 |
+| hub_order_10_3_m2 | one | 9 | 5 | 17 | 6 | 2 |
+| hub_order_3_10_m2 | two | 9 | 5 | 17 | 6 | 2 |
+| hub_order_3_10_m2 | one | 9 | 5 | 17 | 6 | 2 |
+| dup_rich_uniform_m4 | two | 43 | 15 | 69 | 6 | 2 |
+| dup_rich_uniform_m4 | one | 43 | 15 | 69 | 6 | 2 |
+| distinct_prime_m4 | two | 77 | 64 | 412 | 6 | 2 |
+| distinct_prime_m4 | one | 77 | 64 | 412 | 6 | 2 |
+| signed_path_m2 | two | 8 | 5 | 17 | 4 | 2 |
+| signed_path_m2 | one | 8 | 5 | 17 | 4 | 2 |
+| deep_infeasible_hub | two | 0 | 0 | 0 | 0 | 0 |
+| deep_infeasible_hub | one | 45 | 7 | 7 | 0 | 0 |
+| join_collision_m3 | two | 37 | 14 | 56 | 3 | 1 |
+| join_collision_m3 | one | 37 | 14 | 56 | 3 | 1 |
+
+### What the measurements establish
+
+On these inputs and this host, the feasible nontrivial cases benefit from eliminating
+the direct-table pass. `distinct_prime_m4` has a paired solve-time median reduction of
+470.00 microseconds. In contrast, `deep_infeasible_hub` performs the same enumeration
+in both modes and pays for provenance in the single-pass mode: its paired solve-time
+median increases by 15.48 microseconds. This is a measured regression, not an excluded
+outlier. Neither result establishes a universal speedup or an asymptotic runtime claim.
+
+Memory is dominated by the roughly 49.65 MB empty-driver baseline. The deep failure
+case has a positive paired peak median of 24,576 bytes, with a 38,912-byte IQR;
+several other cases have zero paired peak medians. These small, variable differences
+do not establish a general memory improvement. A paired median is computed after
+subtracting each matched pair, so it need not equal the difference of the two marginal
+medians. The timing and memory data are separate experiments and are not substituted
+for one another.
+
+### Reproducing Round 18
+
+The current pinned Lake project and native dependency artifacts are prerequisites.
+The runner's module preflight lists explicit `lake build +MODULE:c` targets because
+the repository's default target does not necessarily build the relevant modules.
+This was a targeted Windows build using the existing pinned dependency cache, not
+a fresh-environment rebuild of the complete repository.
+
+```powershell
+$project = 'G:/lean666/jsp_001022_extension'
+$orbit = "$project/verification/runs/2026-11-25-package-c-orbit"
+$scratch = "$env:LOCALAPPDATA/brain/c4-round18/scratch"
+$lake = 'C:/Users/pinkl/.elan/bin/lake.exe'
+$env:LEAN_PATH = $orbit
+Set-Location -LiteralPath $project
+foreach ($module in @('TreeBudgetC4EntryStats', 'TreeBudgetC4EntryCalls', 'TreeBudgetC4PairedBench')) {
+  & $lake env lean -o "$orbit/$module.olean" "$orbit/$module.lean"
+  if ($LASTEXITCODE -ne 0) { throw "Lean failed: $module" }
+}
+python "$orbit/run_c4_round18_bench.py" --project $project --scratch $scratch --build-only
+python "$orbit/run_c4_round18_bench.py" --project $project --scratch $scratch --skip-build --pairs 15 --inner-reps 5 --seed 20261129
+```
+
+The development workspace lacked two Package A import objects. Only the missing
+`TreeBudgetSparseCodec.olean` and `TreeBudgetSparseVerifier.olean` were supplied from
+the existing `a4-verifier-20261121/worktree` build into the ignored Lake artifact
+directory; existing objects and all source/dependency pins were preserved. A legacy
+`RouteToFlow.c` in that cache referenced an unprefixed Flow initializer. The missing
+initializer was generated from the unchanged Flow source by the following official
+compiler invocation, with no C editing or `.olean` replacement:
+
+```powershell
+$a4 = "$project/verification/runs/a4-verifier-20261121/worktree"
+New-Item -ItemType Directory -Force -Path "$scratch/supplemental" | Out-Null
+& $lake env lean -R $a4 -c "$scratch/supplemental/LeanCompletion.UAV.Flow.c" "$a4/LeanCompletion/UAV/Flow.lean"
+```
+
+This compatibility step is needed only for that legacy cache layout. The published
+repository already contains the Package A sources. The native builder indexes actual
+exported initializer symbols, retains both real package namespaces where present,
+and rejects unresolved imports. Its local manifest records this supplemental source
+hash and compiler command. Measurement refuses a missing build manifest or an
+executable/Lean-source mismatch; the measured runner and oracle hashes are also saved.
+
+Round 17 was published separately as `473418e`. Round 18 adds only the three new Lean
+entry/driver modules, the Python runner and this curated record. Raw measurements,
+generated C/objects/executable and audit output remain local. Issue #26 remains open.
