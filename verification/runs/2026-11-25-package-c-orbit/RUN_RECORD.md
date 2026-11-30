@@ -1323,3 +1323,85 @@ All four targeted builds completed with **`EXIT_CODE=0`**, **zero compiler/linte
 - **Round 19–21 forward & seed-call check** (`check_c4_forward.py --seed-calls --search-bounds --lean-stats ...`): `EXIT_CODE=0` (`PASS | 10/10 cases`).
 - **175-case independent oracle** (`check_package_c_oracle.py`): `EXIT_CODE=0` (`ALL CHECKS PASSED in 0.08s`).
 - No timing or memory benchmark was rerun because the uninstrumented execution paths are unchanged. Issue #26 remains open.
+
+
+## Round 23 - Replay filter scans (`replayFilterVisits`), pattern probes (`replayPatternProbes`), and C4 Closure Summary (2026-11-30)
+
+Implemented on baseline `096264aada938e5905683eda7c9da4e97ae28f49`. All edits remain inside `verification/runs/2026-11-25-package-c-orbit/` (`Round23Core.lean`, `TreeBudgetC4EntryStats.lean`, `TreeBudgetC4EntryCalls.lean`, `TreeBudgetC4PairedBench.lean`, `round23_oracle.py`, and `RUN_RECORD.md`). All prior counters (`ForwardField`, `seedAuxCalls`, `keyEntryPairs`) and the uninstrumented timing entry points remain untouched.
+
+### Stage A — Counted `refineTransport` filter scans (`replayFilterVisits`)
+
+`Round23Core.lean` defines `filterCounted`, `optFlatMapCounted`, `splitLeftForRowCounted`, `splitRightForColCounted`, and `refineTransportCounted` returning `Option (List ((α × β) × ℕ)) × ℕ` so partial-prefix visits are preserved even on `none`:
+- **Erasure**: `Round23.refineTransportCounted_fst` proves exact equality to `refineTransport`.
+- **Exact success formula**: `Round23.refineTransportCounted_snd_some` proves
+  $$F_{\mathrm{filter}} = a(L + z) + b(R + z) + z(U + V).$$
+- **Failure-prefix accounting**: `Round23.optFlatMapCounted_snd_none` proves that any failing step accumulates all succeeded prefix elements plus the failing element's filter scans.
+- **Three hand-computed regressions**:
+  - `Round23.reg_refine_pow_2_80` (single row/col/cell, mass $2^{80}$): `(some ..., 6)`
+  - `Round23.reg_refine_all_ones_2x2` (`exRefineTransport_all_ones_2x2`, $a=b=2, z=4, L=R=3, U=V=4$): `isSome = true ∧ visits = 60`
+  - `Round23.reg_refine_row_fail_prefix` (left mass 2 vs cell mass 1, first row split fails): `(none, 2)`
+
+### Stage B — Counted `mergePatterns` full-pattern comparisons (`replayPatternProbes`)
+
+`Round23Core.lean` defines `addPatternCounted` and `mergePatternsCounted` in the exact `foldr` order of `mergePatterns`, counting every `p = p'` test against existing patterns (including scanning the full queue on `k = 0` misses before dropping):
+- **Erasure**: `Round23.addPatternCounted_fst`, `Round23.mergePatternsCounted_fst`.
+- **Triangular upper bound**: `Round23.mergePatternsCounted_snd_le_choose` proves $P_{\mathrm{merge}} \le \binom{k}{2}$.
+- **Four regressions**: `Round23.reg_merge_empty` (`0`), `Round23.reg_merge_four_distinct` (`6`), `Round23.reg_merge_four_same` (`3`), and `Round23.reg_merge_zero_miss` (`addPatternCounted` visits `2` existing patterns before dropping; `mergePatternsCounted` totals `3`).
+
+### Stage C — Whole-tree replay and both real counted solvers (`(0, 0)` / `(0, 0)` / `(F, F)`)
+
+`Round23Core.lean` defines `ReplayStats`, `optMapMeasured`, `replaySourceMeasured`, `replayBranchEntryMeasured` (explicitly counting the root-branch active-row `filterCounted`), and `assembleCertFromTablesMeasured` (explicitly counting the final `mergePatternsCounted allActive`), proving exact erasure to `assembleCertFromTablesCounted` (`optMapMeasured_fst`, `replaySourceMeasured_fst`, `replayBranchEntryMeasured_fst`, `assembleCertFromTablesMeasured_fst`).
+
+`TreeBudgetC4EntryStats.lean` adds `replayFilterVisits : Nat := 0` and `replayPatternProbes : Nat := 0` to `EntryStats` and wires `Round23.assembleCertFromTablesMeasured` into `assembleMeasured` (retaining `ReplayStats` on both `none` and `some`).
+
+`TreeBudgetC4EntryCalls.lean` proves:
+- Forward table construction incurs zero replay cost: `directRootTablesCounted_replay_zero`, `sourcedRootTablesCounted_replay_zero`.
+- Both real counted solvers obey the exact three-regime formulas (`solveOrbitOptCertSinglePassCounted_replay`, `solveOrbitOptCertCounted_replay`, `solveOrbitOptCert_replay_eq`):
+  - Root mass mismatch: `(0, 0)`
+  - Compatible root, `orbitRegion = .emptyQ`: `(0, 0)`
+  - Compatible root, `orbitRegion = .allQ` (`T = 0`) or `.lower q` (`T = q`): `(F, F)`, where `F = replayAssemblyStats R H s m T` is the single-assembly cost on the identical selected sources.
+- Three kernel regressions in `ReplayCostRegressions` (`root_mismatch`, `deep_failure_pathFour`, `feasible_negative_budget_equal`).
+
+### Targeted Lean compilation and axiom audit
+
+Executed in native Windows PowerShell with pinned `leanprover/lean4:v4.30.0-rc2`:
+- `Round23Core.lean`: `R23_CORE_EXIT=0`, 0 warnings, 29 `#print axioms` ⊆ `{propext, Classical.choice, Quot.sound}`.
+- `TreeBudgetC4EntryStats.lean`: `ENTRY_STATS_EXIT=0`, 0 warnings, 6 `#print axioms` ⊆ `{propext, Classical.choice, Quot.sound}`.
+- `TreeBudgetC4EntryCalls.lean`: `ENTRY_CALLS_EXIT=0`, 0 warnings, 106 `#print axioms` (including all 8 new Round 23 solver/regression audits) ⊆ `{propext, Classical.choice, Quot.sound}`.
+- `TreeBudgetC4PairedBench.lean`: `PAIRED_BENCH_EXIT=0`, 0 warnings, 2 `#print axioms` ⊆ `{propext, Classical.choice, Quot.sound}`.
+- Fresh 10-case JSONL export (`dump_lean_stats.lean`): `EXPORT_JSONL_EXIT=0`.
+
+### Stage D — 40-value Lean/Python cross-check, negative controls, and regressions
+
+| Input | Regime | `replayFilterVisits` (`one`, `two`) | `replayPatternProbes` (`one`, `two`) | Forward `keyEntryPairs` (`one`, `two`) |
+| --- | --- | ---: | ---: | ---: |
+| `depot_only_m0` | feasible (`allQ`) | `(0, 0)` | `(0, 0)` | `(0, 0)` |
+| `two_leaves_neg_m2` | feasible (`lower`) | `(4, 4)` | `(3, 3)` | `(0, 0)` |
+| `root_mismatch` | `root_mismatch` | `(0, 0)` | `(0, 0)` | `(0, 0)` |
+| `hub_order_10_3_m2` | feasible (`lower`) | `(64, 64)` | `(6, 6)` | `(3, 6)` |
+| `hub_order_3_10_m2` | feasible (`lower`) | `(64, 64)` | `(6, 6)` | `(3, 6)` |
+| `dup_rich_uniform_m4` | feasible (`lower`) | `(65, 65)` | `(7, 7)` | `(189, 378)` |
+| `distinct_prime_m4` | feasible (`lower`) | `(69, 69)` | `(7, 7)` | `(2298, 4596)` |
+| `signed_path_m2` | feasible (`lower`) | `(40, 40)` | `(4, 4)` | `(3, 6)` |
+| `deep_infeasible_hub` | `compatible_empty` | `(0, 0)` | `(0, 0)` | `(189, 189)` |
+| `join_collision_m3` | feasible (`lower`) | `(19, 19)` | `(0, 0)` | `(128, 256)` |
+
+- **`round23_oracle.py`**: `R23_ORACLE_EXIT=0`, exact match on all 40 values (10 cases × 2 modes × 2 fields), confirming `(0, 0)` on mismatch/`emptyQ` and `(F, F)` across all 10 cases.
+- **Negative control 1 (`round23_oracle.py --omit-root-active-filter`)**: `R23_NEG_FILTER_EXIT=1`, `ValueError: two_leaves_neg_m2/one/replayFilterVisits: Lean=4, Python=0`.
+- **Negative control 2 (`round23_oracle.py --omit-final-merge`)**: `R23_NEG_MERGE_EXIT=1`, `ValueError: two_leaves_neg_m2/one/replayPatternProbes: Lean=3, Python=2`.
+- **Legacy regressions**: `round22_oracle.py` (`R22_ORACLE_EXIT=0`), `check_c4_forward.py --seed-calls --search-bounds` (`C4_FWD_EXIT=0`, `10/10 PASS`), `check_package_c_oracle.py` (`ORACLE_175_EXIT=0`, `175/175 PASS`).
+
+### C4 Consolidated Summary Table (Rounds 16–23)
+
+| Comparison | Data Source | Metric | Result | Supported Conclusion |
+| --- | --- | --- | --- | --- |
+| Labeled root-child vectors vs direct seed distributions (`m=12, d=6`) | `check_package_c_oracle.py` Regression 8 & `TreeBudgetDirectSeed.lean` | Generated root-child distributions | `924` labeled vs `1` direct (`seedAuxCalls = 0`) | Direct seed generation eliminates combinatorial relabeling at root children without invoking `enumTopDistsAux`. |
+| Baseline Python DP vs deduplicated/direct Python DP on `star5_m4` | `check_package_c_oracle.py` stage metrics | Transport tables enumerated (`Tables`) | `756` baseline vs `7` deduplicated/direct | Canonical-key deduplication + direct seeds collapses redundant transport-table enumeration by >100× on symmetric instances. |
+| Native `-O3` single-pass vs two-pass on `distinct_prime_m4` (15 paired runs) | Round 18 native Windows benchmark (`RUN_RECORD.md`) | Paired solve-time delta (`one - two`) | **`-470.00 µs`** `[IQR 129.17]` (`1085.72 → 615.72 µs`) | Removing the second forward pass yields substantial speedup on feasible instances where forward work dominates (`keyEntryPairs: 4596 → 2298`, while replay is only `69` filter visits & `7` pattern probes). |
+| Native `-O3` single-pass vs two-pass on `deep_infeasible_hub` (15 paired runs) | Round 18 native Windows benchmark (`RUN_RECORD.md`) | Paired solve-time delta (`one - two`) | **`+15.48 µs`** `[IQR 6.69]` (`120.22 → 134.92 µs`) | On compatible-but-infeasible instances, both modes perform identical forward work (`keyEntryPairs: 189/189`, `tablesEmitted: 36/36`, replay `0/0`), so single-pass pays a measurable provenance-allocation overhead (`45` source nodes vs `0`). |
+| Native `-O3` fresh-process PeakWorkingSetSize (15 paired runs) | Round 18 native Windows benchmark (`RUN_RECORD.md`) | Peak working set vs `49.65 MB` `noop` baseline | Paired deltas `0` to `+24.5 KB` (`deep_infeasible_hub`) | Runtime memory on these instances is dominated by the Lean runtime baseline; no general memory reduction is claimed. |
+| Proved symbolic & operational cost layers (Rounds 16–23) | `TreeBudgetC4ReplayForest.lean`, `TreeBudgetC4EntryCalls.lean`, `Round22Core.lean`, `Round23Core.lean` | Whole-tree certificate rows, replay segments, forward calls/search bounds, `seedAuxCalls`, `keyEntryPairs`, `replayFilterVisits`, `replayPatternProbes` | All exact formulas & upper bounds proved in Lean 4 (zero `sorry`, standard axioms only) and cross-checked on 10×2 cases + 175-case oracle | Complete machine-checked operational accounting of forward DP (`0/0`, `F/F`, `F/2F`), direct seed recursion ($\le \binom{r+j+1}{j}$), short-circuit canonical-key comparisons ($E \le \sum \min(|x_i|, |y_i|) \le S \cdot P$), and single-assembly replay (`0/0`, `0/0`, `F/F`). |
+
+### Uncovered Costs (Explicit Scope Boundary)
+- Rational (`ℚ`) arithmetic bit-complexity (gcd/normalization inside `linearWeight`, `patternLinearCost`, and `ℚ` comparisons), allocator/GC overhead, and machine-instruction counts are not modeled in the operational counters.
+- Native timing/memory measurements cover the 10-case Windows `-O3` benchmark suite and do not constitute an asymptotic worst-case runtime proof across arbitrary tree families.

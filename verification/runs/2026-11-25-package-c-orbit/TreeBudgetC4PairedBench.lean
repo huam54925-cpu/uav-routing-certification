@@ -54,7 +54,10 @@ def statsJson (st : EntryStats) : Json := Json.mkObj [
   natField "selectedDepthSeedEntries" st.selectedDepthSeedEntries,
   natField "selectedDepthCells" st.selectedDepthCells,
   natField "selectedDepthAxes" st.selectedDepthAxes,
-  natField "replayRawSegments" st.replayRawSegments, natField "certRows" st.certRows]
+  natField "replayRawSegments" st.replayRawSegments,
+  natField "replayFilterVisits" st.replayFilterVisits,
+  natField "replayPatternProbes" st.replayPatternProbes,
+  natField "certRows" st.certRows]
 
 def regionJson : BudgetRegion → Json
   | .emptyQ => Json.mkObj [("kind", toJson "emptyQ")]

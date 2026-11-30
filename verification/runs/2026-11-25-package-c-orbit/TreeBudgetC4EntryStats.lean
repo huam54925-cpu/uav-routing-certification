@@ -1,6 +1,7 @@
 import TreeBudgetC4ReplayForest
 import TreeBudgetC4TransportStats
 import Round22Core
+import Round23Core
 
 /-! Single-traversal instrumentation. Statistics live outside `Option`, including on failure.
 The two timed entry points remain the original uninstrumented functions. -/
@@ -83,6 +84,8 @@ structure EntryStats where
   summedSourcedEntriesAtReturn : Nat := 0
   summedUnfoldedSourceNodesAtReturn : Nat := 0
   replayRawSegments : Nat := 0
+  replayFilterVisits : Nat := 0
+  replayPatternProbes : Nat := 0
   certRows : Nat := 0
   selectedSeedCount : Nat := 0
   selectedJoinCount : Nat := 0
@@ -114,6 +117,8 @@ instance : Add EntryStats := ⟨fun a b => {
   summedSourcedEntriesAtReturn := a.summedSourcedEntriesAtReturn + b.summedSourcedEntriesAtReturn
   summedUnfoldedSourceNodesAtReturn := a.summedUnfoldedSourceNodesAtReturn + b.summedUnfoldedSourceNodesAtReturn
   replayRawSegments := a.replayRawSegments + b.replayRawSegments
+  replayFilterVisits := a.replayFilterVisits + b.replayFilterVisits
+  replayPatternProbes := a.replayPatternProbes + b.replayPatternProbes
   certRows := a.certRows + b.certRows
   selectedSeedCount := a.selectedSeedCount + b.selectedSeedCount
   selectedJoinCount := a.selectedJoinCount + b.selectedJoinCount
@@ -314,10 +319,14 @@ def sourcedRootTablesCounted {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → N
 
 def assembleMeasured {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ) (T : ℚ)
     (tables : List (Fin N × List (SourcedHist N))) : Option (Certificate (Fin N)) × EntryStats :=
-  match assembleCertFromTablesCounted R s T tables with
-  | none => (none, 0)
-  | some (C, sources, raw) => (some C, {
+  match Round23.assembleCertFromTablesMeasured R s T tables with
+  | (none, rst) => (none, {
+      replayFilterVisits := rst.filterVisits
+      replayPatternProbes := rst.patternProbes })
+  | (some (C, sources, raw), rst) => (some C, {
       certRows := C.size, replayRawSegments := raw
+      replayFilterVisits := rst.filterVisits
+      replayPatternProbes := rst.patternProbes
       selectedSeedCount := forestSeedCount sources, selectedJoinCount := forestJoinCount sources
       selectedSeedEntries := forestSeedEntries sources, selectedPosCells := forestPosCells sources
       selectedPosAxes := forestPosAxes sources
@@ -327,9 +336,10 @@ def assembleMeasured {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ) (T :
 @[simp] theorem assembleMeasured_fst {N : Nat} (R : RootedTree (Fin N))
     (s : Fin N → ℚ) (T : ℚ) (tables : List (Fin N × List (SourcedHist N))) :
     (assembleMeasured R s T tables).1 = assembleCertFromTables R s T tables := by
-  rw [← assembleCertFromTablesCounted_map_fst]
+  rw [← assembleCertFromTablesCounted_map_fst, ← Round23.assembleCertFromTablesMeasured_fst]
   unfold assembleMeasured
-  cases assembleCertFromTablesCounted R s T tables <;> rfl
+  cases Round23.assembleCertFromTablesMeasured R s T tables with
+  | mk o rst => cases o <;> rfl
 
 def finishMeasured {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
     (tables : List (Fin N × List (SourcedHist N))) (reg : BudgetRegion) :

@@ -164,7 +164,8 @@ private theorem sum_root_sourced_vectors {α : Type*} (xs : List α) (f : α →
     (T : ℚ) (tables : List (Fin N × List (SourcedHist N))) :
     entryCallCounts (assembleMeasured R s T tables).2 = 0 := by
   unfold assembleMeasured
-  cases assembleCertFromTablesCounted R s T tables <;> rfl
+  cases Round23.assembleCertFromTablesMeasured R s T tables with
+  | mk o rst => cases o <;> rfl
 
 @[simp] theorem finishMeasured_calls {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
     (tables : List (Fin N × List (SourcedHist N))) (reg : BudgetRegion) :
@@ -432,8 +433,8 @@ decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.pr
     (T : ℚ) (tables : List (Fin N × List (SourcedHist N))) :
     forwardCounts (assembleMeasured R s T tables).2 = 0 := by
   unfold assembleMeasured
-  cases assembleCertFromTablesCounted R s T tables <;>
-    funext f <;> cases f <;> rfl
+  cases Round23.assembleCertFromTablesMeasured R s T tables with
+  | mk o rst => cases o <;> funext f <;> cases f <;> rfl
 
 @[simp] theorem finishMeasured_forward {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
     (tables : List (Fin N × List (SourcedHist N))) (reg : BudgetRegion) :
@@ -1325,7 +1326,8 @@ decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.pr
     (T : ℚ) (tables : List (Fin N × List (SourcedHist N))) :
     (assembleMeasured R s T tables).2.seedAuxCalls = 0 := by
   unfold assembleMeasured
-  cases assembleCertFromTablesCounted R s T tables <;> rfl
+  cases Round23.assembleCertFromTablesMeasured R s T tables with
+  | mk o rst => cases o <;> rfl
 
 @[simp] theorem finishMeasured_seedAuxCalls {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
     (tables : List (Fin N × List (SourcedHist N))) (reg : BudgetRegion) :
@@ -1606,7 +1608,8 @@ theorem sourcedRootTablesCounted_keyEntryPairs {N : Nat} (R : RootedTree (Fin N)
     (T : ℚ) (tables : List (Fin N × List (SourcedHist N))) :
     (assembleMeasured R s T tables).2.keyEntryPairs = 0 := by
   unfold assembleMeasured
-  cases assembleCertFromTablesCounted R s T tables <;> rfl
+  cases Round23.assembleCertFromTablesMeasured R s T tables with
+  | mk o rst => cases o <;> rfl
 
 @[simp] theorem finishMeasured_keyEntryPairs {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
     (tables : List (Fin N × List (SourcedHist N))) (reg : BudgetRegion) :
@@ -1992,4 +1995,367 @@ end KeyEntryPairsRegressions
 #print axioms KeyEntryPairsRegressions.root_mismatch
 #print axioms KeyEntryPairsRegressions.deep_failure_pathFour
 #print axioms KeyEntryPairsRegressions.feasible_negative_budget
+
+/-! ## Round 23: Replay filter visits & pattern probes on both real solvers -/
+
+section Round23ReplaySolvers
+
+@[simp] theorem collectStats_replayFilterVisits {α : Type*} (xs : List (α × EntryStats)) :
+    (collectStats xs).2.replayFilterVisits = (xs.map fun x => x.2.replayFilterVisits).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [collectStats, List.map_cons, List.sum_cons]
+    change x.2.replayFilterVisits + (collectStats xs).2.replayFilterVisits = _
+    rw [ih]
+
+@[simp] theorem collectStats_replayPatternProbes {α : Type*} (xs : List (α × EntryStats)) :
+    (collectStats xs).2.replayPatternProbes = (xs.map fun x => x.2.replayPatternProbes).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [collectStats, List.map_cons, List.sum_cons]
+    change x.2.replayPatternProbes + (collectStats xs).2.replayPatternProbes = _
+    rw [ih]
+
+private theorem list_sum_zero_of_all_zero {α : Type*} (xs : List α) (f : α → Nat)
+    (h : ∀ x ∈ xs, f x = 0) : (xs.map f).sum = 0 := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.map_cons, List.sum_cons, h x (List.mem_cons_self ..),
+      ih (fun y hy => h y (List.mem_cons_of_mem x hy)), Nat.zero_add]
+
+@[simp] theorem joinDirectMeasured_replay_zero (p c : HistEntries) :
+    (joinDirectMeasured p c).2.replayFilterVisits = 0 ∧
+      (joinDirectMeasured p c).2.replayPatternProbes = 0 := ⟨rfl, rfl⟩
+
+@[simp] theorem joinSourcedMeasured_replay_zero {N : Nat} (p c : SourcedHist N) :
+    (joinSourcedMeasured p c).2.replayFilterVisits = 0 ∧
+      (joinSourcedMeasured p c).2.replayPatternProbes = 0 := ⟨rfl, rfl⟩
+
+@[simp] theorem advanceDirectMeasured_replay_zero (prev child : List HistEntries) :
+    (advanceDirectMeasured prev child).2.replayFilterVisits = 0 ∧
+      (advanceDirectMeasured prev child).2.replayPatternProbes = 0 := by
+  unfold advanceDirectMeasured
+  dsimp only
+  constructor
+  · change (collectStats _).2.replayFilterVisits + 0 = 0
+    rw [Nat.add_zero, collectStats_replayFilterVisits]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_flatMap.mp hx with ⟨p, _, hx'⟩
+    rcases List.mem_map.mp hx' with ⟨c, _, rfl⟩
+    rfl
+  · change (collectStats _).2.replayPatternProbes + 0 = 0
+    rw [Nat.add_zero, collectStats_replayPatternProbes]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_flatMap.mp hx with ⟨p, _, hx'⟩
+    rcases List.mem_map.mp hx' with ⟨c, _, rfl⟩
+    rfl
+
+@[simp] theorem advanceSourcedMeasured_replay_zero {N : Nat} (prev child : List (SourcedHist N)) :
+    (advanceSourcedMeasured prev child).2.replayFilterVisits = 0 ∧
+      (advanceSourcedMeasured prev child).2.replayPatternProbes = 0 := by
+  unfold advanceSourcedMeasured
+  dsimp only
+  constructor
+  · change (collectStats _).2.replayFilterVisits + 0 = 0
+    rw [Nat.add_zero, collectStats_replayFilterVisits]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_flatMap.mp hx with ⟨p, _, hx'⟩
+    rcases List.mem_map.mp hx' with ⟨c, _, rfl⟩
+    rfl
+  · change (collectStats _).2.replayPatternProbes + 0 = 0
+    rw [Nat.add_zero, collectStats_replayPatternProbes]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_flatMap.mp hx with ⟨p, _, hx'⟩
+    rcases List.mem_map.mp hx' with ⟨c, _, rfl⟩
+    rfl
+
+private theorem foldStats_replay_zero {α β : Type*} (f : α → β → α × EntryStats)
+    (hf : ∀ a b, (f a b).2.replayFilterVisits = 0 ∧ (f a b).2.replayPatternProbes = 0)
+    (xs : List β) (a : α) :
+    (foldStats f xs a).2.replayFilterVisits = 0 ∧
+      (foldStats f xs a).2.replayPatternProbes = 0 := by
+  induction xs generalizing a with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons x xs ih =>
+    have h1 := hf a x
+    have h2 := ih (f a x).1
+    constructor
+    · change (f a x).2.replayFilterVisits + (foldStats f xs (f a x).1).2.replayFilterVisits = 0
+      rw [h1.1, h2.1]
+    · change (f a x).2.replayPatternProbes + (foldStats f xs (f a x).1).2.replayPatternProbes = 0
+      rw [h1.2, h2.2]
+
+@[simp] theorem nodeDirectMeasured_replay_zero (m d : Nat) (b : Bool) (w : ℚ)
+    (children : List (List HistEntries)) :
+    (nodeDirectMeasured m d b w children).2.replayFilterVisits = 0 ∧
+      (nodeDirectMeasured m d b w children).2.replayPatternProbes = 0 := by
+  unfold nodeDirectMeasured
+  dsimp only
+  exact ⟨by
+      change 0 + (foldStats advanceDirectMeasured children _).2.replayFilterVisits = 0
+      rw [Nat.zero_add, (foldStats_replay_zero advanceDirectMeasured advanceDirectMeasured_replay_zero children _).1],
+    by
+      change 0 + (foldStats advanceDirectMeasured children _).2.replayPatternProbes = 0
+      rw [Nat.zero_add, (foldStats_replay_zero advanceDirectMeasured advanceDirectMeasured_replay_zero children _).2]⟩
+
+@[simp] theorem nodeSourcedMeasured_replay_zero {N : Nat} (v : Fin N) (m d : Nat) (b : Bool)
+    (w : ℚ) (children : List (List (SourcedHist N))) :
+    (nodeSourcedMeasured v m d b w children).2.replayFilterVisits = 0 ∧
+      (nodeSourcedMeasured v m d b w children).2.replayPatternProbes = 0 := by
+  unfold nodeSourcedMeasured
+  dsimp only
+  exact ⟨by
+      change 0 + (foldStats advanceSourcedMeasured children _).2.replayFilterVisits = 0
+      rw [Nat.zero_add, (foldStats_replay_zero advanceSourcedMeasured advanceSourcedMeasured_replay_zero children _).1],
+    by
+      change 0 + (foldStats advanceSourcedMeasured children _).2.replayPatternProbes = 0
+      rw [Nat.zero_add, (foldStats_replay_zero advanceSourcedMeasured advanceSourcedMeasured_replay_zero children _).2]⟩
+
+@[simp] theorem orbitTableDirectCounted_replay_zero {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) :
+    (orbitTableDirectCounted R H s m v).2.replayFilterVisits = 0 ∧
+      (orbitTableDirectCounted R H s m v).2.replayPatternProbes = 0 := by
+  rw [orbitTableDirectCounted]
+  have hc1 : (collectStats ((childrenList R v).attach.map fun u =>
+      orbitTableDirectCounted R H s m u.val)).2.replayFilterVisits = 0 := by
+    rw [collectStats_replayFilterVisits]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_map.mp hx with ⟨u, _, rfl⟩
+    exact (orbitTableDirectCounted_replay_zero R H s m u.val).1
+  have hc2 : (collectStats ((childrenList R v).attach.map fun u =>
+      orbitTableDirectCounted R H s m u.val)).2.replayPatternProbes = 0 := by
+    rw [collectStats_replayPatternProbes]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_map.mp hx with ⟨u, _, rfl⟩
+    exact (orbitTableDirectCounted_replay_zero R H s m u.val).2
+  constructor
+  · change 0 + _ + _ = 0
+    rw [Nat.zero_add, hc1, (nodeDirectMeasured_replay_zero ..).1]
+  · change 0 + _ + _ = 0
+    rw [Nat.zero_add, hc2, (nodeDirectMeasured_replay_zero ..).2]
+termination_by R.rank v
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+@[simp] theorem orbitTableSourcedCounted_replay_zero {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) :
+    (orbitTableSourcedCounted R H s m v).2.replayFilterVisits = 0 ∧
+      (orbitTableSourcedCounted R H s m v).2.replayPatternProbes = 0 := by
+  rw [orbitTableSourcedCounted]
+  have hc1 : (collectStats ((childrenList R v).attach.map fun u =>
+      orbitTableSourcedCounted R H s m u.val)).2.replayFilterVisits = 0 := by
+    rw [collectStats_replayFilterVisits]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_map.mp hx with ⟨u, _, rfl⟩
+    exact (orbitTableSourcedCounted_replay_zero R H s m u.val).1
+  have hc2 : (collectStats ((childrenList R v).attach.map fun u =>
+      orbitTableSourcedCounted R H s m u.val)).2.replayPatternProbes = 0 := by
+    rw [collectStats_replayPatternProbes]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_map.mp hx with ⟨u, _, rfl⟩
+    exact (orbitTableSourcedCounted_replay_zero R H s m u.val).2
+  constructor
+  · change 0 + _ + _ = 0
+    rw [Nat.zero_add, hc1, (nodeSourcedMeasured_replay_zero ..).1]
+  · change 0 + _ + _ = 0
+    rw [Nat.zero_add, hc2, (nodeSourcedMeasured_replay_zero ..).2]
+termination_by R.rank v
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+@[simp] theorem directRootTablesCounted_replay_zero {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (directRootTablesCounted R H s m).2.replayFilterVisits = 0 ∧
+      (directRootTablesCounted R H s m).2.replayPatternProbes = 0 := by
+  unfold directRootTablesCounted
+  constructor
+  · rw [collectStats_replayFilterVisits]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_map.mp hx with ⟨u, _, rfl⟩
+    change 0 + (orbitTableDirectCounted R H s m u).2.replayFilterVisits = 0
+    rw [Nat.zero_add, (orbitTableDirectCounted_replay_zero R H s m u).1]
+  · rw [collectStats_replayPatternProbes]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_map.mp hx with ⟨u, _, rfl⟩
+    change 0 + (orbitTableDirectCounted R H s m u).2.replayPatternProbes = 0
+    rw [Nat.zero_add, (orbitTableDirectCounted_replay_zero R H s m u).2]
+
+@[simp] theorem sourcedRootTablesCounted_replay_zero {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (sourcedRootTablesCounted R H s m).2.replayFilterVisits = 0 ∧
+      (sourcedRootTablesCounted R H s m).2.replayPatternProbes = 0 := by
+  unfold sourcedRootTablesCounted
+  constructor
+  · rw [collectStats_replayFilterVisits]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_map.mp hx with ⟨u, _, rfl⟩
+    change 0 + (orbitTableSourcedCounted R H s m u).2.replayFilterVisits = 0
+    rw [Nat.zero_add, (orbitTableSourcedCounted_replay_zero R H s m u).1]
+  · rw [collectStats_replayPatternProbes]
+    apply list_sum_zero_of_all_zero
+    intro x hx
+    rcases List.mem_map.mp hx with ⟨u, _, rfl⟩
+    change 0 + (orbitTableSourcedCounted R H s m u).2.replayPatternProbes = 0
+    rw [Nat.zero_add, (orbitTableSourcedCounted_replay_zero R H s m u).2]
+
+/-- Single-assembly replay statistics for the canonical sourced root tables at budget `T`. -/
+def replayAssemblyStats {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) (T : ℚ) : Round23.ReplayStats :=
+  (Round23.assembleCertFromTablesMeasured R s T
+    ((childrenList R R.root).map fun u => (u, orbitTableSourced R H s m u))).2
+
+private theorem assembleMeasured_replay {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
+    (T : ℚ) (tables : List (Fin N × List (SourcedHist N))) :
+    (assembleMeasured R s T tables).2.replayFilterVisits =
+        (Round23.assembleCertFromTablesMeasured R s T tables).2.filterVisits ∧
+      (assembleMeasured R s T tables).2.replayPatternProbes =
+        (Round23.assembleCertFromTablesMeasured R s T tables).2.patternProbes := by
+  unfold assembleMeasured
+  cases Round23.assembleCertFromTablesMeasured R s T tables with
+  | mk o rst => cases o <;> exact ⟨rfl, rfl⟩
+
+/-- Single-pass optimal solver replay counts: `(0, 0)` on mismatch or `emptyQ`,
+and `replayAssemblyStats` on `allQ` (`T = 0`) or `lower q` (`T = q`). -/
+theorem solveOrbitOptCertSinglePassCounted_replay {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    let st := (solveOrbitOptCertSinglePassCounted R H s m).2
+    let target :=
+      if ((childrenList R R.root).map H).sum = m then
+        match orbitRegion R H s m with
+        | .emptyQ => (0 : Round23.ReplayStats)
+        | .allQ => replayAssemblyStats R H s m 0
+        | .lower q => replayAssemblyStats R H s m q
+      else 0
+    st.replayFilterVisits = target.filterVisits ∧
+      st.replayPatternProbes = target.patternProbes := by
+  unfold solveOrbitOptCertSinglePassCounted replayAssemblyStats
+  dsimp only
+  split_ifs with hm
+  · have hreg : (sourcedRootTablesCounted R H s m).1.foldl
+        (fun z ut => interRegion z (branchRegion (ut.2.map SourcedHist.hist))) .allQ =
+        orbitRegion R H s m := by
+      simp [orbitRegion, hm, List.foldl_map, orbitTableSourced_map_hist]
+    rw [hreg]
+    have h0 := sourcedRootTablesCounted_replay_zero R H s m
+    cases orbitRegion R H s m with
+    | emptyQ =>
+      exact ⟨by change _ + 0 = 0; rw [h0.1], by change _ + 0 = 0; rw [h0.2]⟩
+    | allQ =>
+      have ha := assembleMeasured_replay R s 0 (sourcedRootTablesCounted R H s m).1
+      rw [sourcedRootTablesCounted_fst] at ha
+      exact ⟨by change _ + _ = _; rw [h0.1, Nat.zero_add]; simpa [finishMeasured, sourcedRootTablesCounted_fst] using ha.1,
+             by change _ + _ = _; rw [h0.2, Nat.zero_add]; simpa [finishMeasured, sourcedRootTablesCounted_fst] using ha.2⟩
+    | lower q =>
+      have ha := assembleMeasured_replay R s q (sourcedRootTablesCounted R H s m).1
+      rw [sourcedRootTablesCounted_fst] at ha
+      exact ⟨by change _ + _ = _; rw [h0.1, Nat.zero_add]; simpa [finishMeasured, sourcedRootTablesCounted_fst] using ha.1,
+             by change _ + _ = _; rw [h0.2, Nat.zero_add]; simpa [finishMeasured, sourcedRootTablesCounted_fst] using ha.2⟩
+  · exact ⟨rfl, rfl⟩
+
+/-- Two-pass optimal solver replay counts: identical `(F, F)` to single-pass on every regime. -/
+theorem solveOrbitOptCertCounted_replay {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    let st := (solveOrbitOptCertCounted R H s m).2
+    let target :=
+      if ((childrenList R R.root).map H).sum = m then
+        match orbitRegion R H s m with
+        | .emptyQ => (0 : Round23.ReplayStats)
+        | .allQ => replayAssemblyStats R H s m 0
+        | .lower q => replayAssemblyStats R H s m q
+      else 0
+    st.replayFilterVisits = target.filterVisits ∧
+      st.replayPatternProbes = target.patternProbes := by
+  unfold solveOrbitOptCertCounted replayAssemblyStats
+  dsimp only
+  split_ifs with hm
+  · have hreg : (directRootTablesCounted R H s m).1.foldl
+        (fun z xs => interRegion z (branchRegion xs)) .allQ = orbitRegion R H s m := by
+      simp [orbitRegion, hm, List.foldl_map]
+    rw [hreg]
+    have hd := directRootTablesCounted_replay_zero R H s m
+    have hs := sourcedRootTablesCounted_replay_zero R H s m
+    cases orbitRegion R H s m with
+    | emptyQ => exact hd
+    | allQ =>
+      have ha := assembleMeasured_replay R s 0 (sourcedRootTablesCounted R H s m).1
+      rw [sourcedRootTablesCounted_fst] at ha
+      exact ⟨by change _ + _ + _ = _; rw [hd.1, hs.1, Nat.zero_add]; simpa [finishMeasured, sourcedRootTablesCounted_fst] using ha.1,
+             by change _ + _ + _ = _; rw [hd.2, hs.2, Nat.zero_add]; simpa [finishMeasured, sourcedRootTablesCounted_fst] using ha.2⟩
+    | lower q =>
+      have ha := assembleMeasured_replay R s q (sourcedRootTablesCounted R H s m).1
+      rw [sourcedRootTablesCounted_fst] at ha
+      exact ⟨by change _ + _ + _ = _; rw [hd.1, hs.1, Nat.zero_add]; simpa [finishMeasured, sourcedRootTablesCounted_fst] using ha.1,
+             by change _ + _ + _ = _; rw [hd.2, hs.2, Nat.zero_add]; simpa [finishMeasured, sourcedRootTablesCounted_fst] using ha.2⟩
+  · exact ⟨rfl, rfl⟩
+
+/-- Both real solvers incur the exact same `(F, F)` replay filter visits and pattern probes
+on every input `(R, H, s, m)`. -/
+theorem solveOrbitOptCert_replay_eq {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (solveOrbitOptCertCounted R H s m).2.replayFilterVisits =
+        (solveOrbitOptCertSinglePassCounted R H s m).2.replayFilterVisits ∧
+      (solveOrbitOptCertCounted R H s m).2.replayPatternProbes =
+        (solveOrbitOptCertSinglePassCounted R H s m).2.replayPatternProbes := by
+  have h1 := solveOrbitOptCertSinglePassCounted_replay R H s m
+  have h2 := solveOrbitOptCertCounted_replay R H s m
+  exact ⟨h2.1.trans h1.1.symm, h2.2.trans h1.2.symm⟩
+
+end Round23ReplaySolvers
+
+namespace ReplayCostRegressions
+open UAVProof.TreeBudgetBranchExamples UAVProof.TreeBudgetCheckerExamples
+open UAVProof.TreeBudgetExamples UAVProof.TreeFlowExamples
+
+theorem root_mismatch :
+    (solveOrbitOptCertSinglePassCounted centerThree ![1,0,1] ![-3,0,-2] 3).2.replayFilterVisits = 0 ∧
+      (solveOrbitOptCertCounted centerThree ![1,0,1] ![-3,0,-2] 3).2.replayFilterVisits = 0 ∧
+      (solveOrbitOptCertSinglePassCounted centerThree ![1,0,1] ![-3,0,-2] 3).2.replayPatternProbes = 0 ∧
+      (solveOrbitOptCertCounted centerThree ![1,0,1] ![-3,0,-2] 3).2.replayPatternProbes = 0 := by
+  decide +kernel
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem deep_failure_pathFour :
+    let one := (solveOrbitOptCertSinglePassCounted pathFour ![0,1,0,1] ![0,0,0,1] 1).2
+    let two := (solveOrbitOptCertCounted pathFour ![0,1,0,1] ![0,0,0,1] 1).2
+    orbitRegion pathFour ![0,1,0,1] ![0,0,0,1] 1 = .emptyQ ∧
+      one.replayFilterVisits = 0 ∧ two.replayFilterVisits = 0 ∧
+      one.replayPatternProbes = 0 ∧ two.replayPatternProbes = 0 := by
+  have h1 := solveOrbitOptCertSinglePassCounted_replay pathFour ![0,1,0,1] ![0,0,0,1] 1
+  have h2 := solveOrbitOptCertCounted_replay pathFour ![0,1,0,1] ![0,0,0,1] 1
+  have hr := ForwardRegressions.deep_failure_work.1
+  have hm : ((childrenList pathFour pathFour.root).map ![0,1,0,1]).sum = 1 := by decide +kernel
+  simp only [hm, ↓reduceIte, hr] at h1 h2
+  exact ⟨hr, h1.1, h2.1, h1.2, h2.2⟩
+
+theorem feasible_negative_budget_equal :
+    let one := (solveOrbitOptCertSinglePassCounted centerThree ![1,0,1] ![-3,0,-2] 2).2
+    let two := (solveOrbitOptCertCounted centerThree ![1,0,1] ![-3,0,-2] 2).2
+    one.replayFilterVisits = two.replayFilterVisits ∧
+      one.replayPatternProbes = two.replayPatternProbes := by
+  have h := solveOrbitOptCert_replay_eq centerThree ![1,0,1] ![-3,0,-2] 2
+  exact ⟨h.1.symm, h.2.symm⟩
+
+end ReplayCostRegressions
+
+#print axioms directRootTablesCounted_replay_zero
+#print axioms sourcedRootTablesCounted_replay_zero
+#print axioms solveOrbitOptCertSinglePassCounted_replay
+#print axioms solveOrbitOptCertCounted_replay
+#print axioms solveOrbitOptCert_replay_eq
+#print axioms ReplayCostRegressions.root_mismatch
+#print axioms ReplayCostRegressions.deep_failure_pathFour
+#print axioms ReplayCostRegressions.feasible_negative_budget_equal
 end UAVProof.TreeBudgetOrbitPrototype
