@@ -1255,3 +1255,71 @@ All three targeted builds completed with **`EXIT_CODE=0`**, **zero compiler/lint
 - **Round 21 Lean + Python check** (`python check_c4_forward.py --seed-calls --search-bounds --lean-stats ...`): `EXIT_CODE=0` (`PASS | 10/10 cases`).
 - **Intentional negative control** (`--seed-calls --inject-omit-failed-seed-leaf`, omitting `+1` on failed terminal leaves `j = 0, b ≠ 0`): localized mismatches by case name, field (`seedAuxCalls[one]` / `seedAuxCalls[two]`), expected vs actual (e.g. `hub_order_10_3_m2: expected=7, actual=5`, `deep_infeasible_hub: expected=25, actual=18`), and exited with `EXIT_CODE=1`. Running `--seed-calls` under Python `-O` was rejected with `EXIT_CODE=2`.
 - Raw JSON reports remain in local scratch; no timing or memory benchmark was rerun because the uninstrumented execution paths are unchanged. Issue #26 remains open.
+
+
+## Round 22 - Short-circuit canonical-key entry-pair comparisons (`keyEntryPairs`) (2026-11-30)
+
+Implemented on baseline `6c296ff346edcac06add97f0749836a09146ef39`. All edits remain inside `verification/runs/2026-11-25-package-c-orbit/` (`Round22Core.lean`, `TreeBudgetC4EntryStats.lean`, `TreeBudgetC4EntryCalls.lean`, `TreeBudgetC4PairedBench.lean`, `round22_oracle.py`, and `RUN_RECORD.md`). Round 19's `ForwardField` preserves its exact 14 fields, Round 21's `seedAuxCalls` is unchanged, and the uninstrumented timing entry points (`solveOrbitOptCert`, `solveOrbitOptCertSinglePass`) remain untouched.
+
+### Short-circuit entry-pair counter, exact LCP identity, and deduplication wiring
+
+`Round22Core.lean` defines:
+- `Round22.eqEntries`: short-circuit comparison of two canonical keys `List (ℚ × Nat)`, returning `(Bool, Nat)` where the count increments by `1` on each compared head pair and stops immediately at the first differing pair or list exhaustion (`eqEntries_ok`, `eqEntries_eq_lcp` proving $e(x, y) = \ell(x, y) + \mathbf{1}_{\ell(x, y) < \min(|x|, |y|)}$, and `eqEntries_bound` proving $e(x, y) \le \min(|x|, |y|)$).
+- `Round22.probe` and `Round22.dedupAux`: single-pass deduplication returning `{ kept, canonComps, probes, entries }`, retaining the first surviving source on collision, and proving exact erasure to the Round 18 `dedupHistCounted` / `dedupSourcedCounted` (`probe_old`, `probe_bound`, `dedupAux_old`, `dedupAux_bound`, `dedupAux_map`).
+- Proof-only comparison-pair traces (`probePairs`, `dedupAuxPairs`, `sum_eqEntries_le_sum_min`, `sum_eqEntries_le_mul_length`) with zero runtime overhead, plus the `[A₁, B₁, A₂, B₂]` regression (`reg_ABAB_first_source_and_entries`: keeps `[A₁, B₁]`, `probes = 4`, `entries = 8`).
+
+`TreeBudgetC4EntryStats.lean` adds `EntryStats.keyEntryPairs : Nat := 0` (with `Add EntryStats`) and wires `Round22.dedupHistEntries` / `Round22.dedupSourcedEntries` into all **6** deduplication sites (`joinDirectMeasured`, `joinSourcedMeasured`, `advanceDirectMeasured`, `advanceSourcedMeasured`, `nodeDirectMeasured`, `nodeSourcedMeasured`), preserving exact ordered outputs and all prior counters.
+
+### Whole-solver three-regime formulas and probed-key-only upper bounds
+
+`TreeBudgetC4EntryCalls.lean` proves:
+- **Direct/sourced equality**: `joinSourcedMeasured_keyEntryPairs`, `advanceSourcedMeasured_keyEntryPairs`, `foldStats_keyEntryPairs`, `nodeSourcedMeasured_keyEntryPairs`, `orbitTableSourcedCounted_keyEntryPairs`, `sourcedRootTablesCounted_keyEntryPairs`.
+- **Three-regime solver identities** (`keyEntryPairs_no_children`, `solveOrbitOptCertSinglePassCounted_keyEntryPairs`, `solveOrbitOptCertCounted_keyEntryPairs`): letting $F = \texttt{(directRootTablesCounted R H s m).2.keyEntryPairs}$,
+  - Root mass mismatch: single-pass `0`, two-pass `0`.
+  - Compatible root, `orbitRegion = .emptyQ`: single-pass `F`, two-pass `F`.
+  - Compatible root, `orbitRegion = .allQ` or `.lower q`: single-pass `F`, two-pass `2 * F`.
+- **Whole-run probed-key-only upper bounds** (`directRootProbeTrace_spec`, `singlePassProbeTrace_spec`, `twoPassProbeTrace_spec`, `solveOrbitOptCertSinglePassCounted_keyEntryPairs_bounds`, `solveOrbitOptCertCounted_keyEntryPairs_bounds`): for every tree, demand, fee vector, and route count, there exists a finite list `qs` of the actual compared canonical-key pairs `(x_i, y_i)` with `qs.length = st.dedupProbes` such that
+  $$E = \sum_i e(x_i, y_i) \le \sum_i \min(|x_i|, |y_i|) \le \left(\max_{q \in \texttt{qs}} \min(|q.1|, |q.2|)\right) \cdot P,$$
+  where $E = \texttt{st.keyEntryPairs}$ and $P = \texttt{st.dedupProbes}$ (counting only actually probed key pairs, never unprobed keys).
+- Three kernel regressions in `KeyEntryPairsRegressions` (`root_mismatch`, `deep_failure_pathFour`, `feasible_negative_budget`).
+
+### Targeted Lean compilation and axiom audit
+
+Executed in native Windows PowerShell with pinned `leanprover/lean4:v4.30.0-rc2`:
+
+```powershell
+$project = 'G:/lean666/jsp_001022_extension'
+$orbit = "$project/verification/runs/2026-11-25-package-c-orbit"
+$s = 'C:/Users/pinkl/.gemini/antigravity/brain/b99e5d40-8113-49df-98f3-1913259abb90/scratch/lean_merged'
+Set-Location -LiteralPath $project
+$env:LEAN_PATH = "$orbit;$s"
+& C:/Users/pinkl/.elan/bin/lake.exe env lean -o "$orbit/Round22Core.olean" "$orbit/Round22Core.lean"
+& C:/Users/pinkl/.elan/bin/lake.exe env lean -o "$orbit/TreeBudgetC4EntryStats.olean" "$orbit/TreeBudgetC4EntryStats.lean"
+& C:/Users/pinkl/.elan/bin/lake.exe env lean -o "$orbit/TreeBudgetC4EntryCalls.olean" "$orbit/TreeBudgetC4EntryCalls.lean"
+& C:/Users/pinkl/.elan/bin/lake.exe env lean -o "$orbit/TreeBudgetC4PairedBench.olean" "$orbit/TreeBudgetC4PairedBench.lean"
+```
+
+All four targeted builds completed with **`EXIT_CODE=0`**, **zero compiler/linter warnings**, and no `sorry` or `admit`. Every printed `#print axioms` audit (`20` in `Round22Core.lean`, `6` in `TreeBudgetC4EntryStats.lean`, `98` in `TreeBudgetC4EntryCalls.lean` including all `17` new Round 22 theorems/regressions, and `2` in `TreeBudgetC4PairedBench.lean`) is a subset of `{propext, Classical.choice, Quot.sound}`.
+
+### Ten-case Lean + Python `keyEntryPairs` verification, negative control, and regression checks
+
+`TreeBudgetC4PairedBench.lean` emits `"keyEntryPairs"` in `statsJson`. Fresh 10-case Lean `stats` JSONL was exported (`EXPORT_JSONL_EXIT=0`) and cross-checked against `round22_oracle.py`, `check_c4_forward.py --seed-calls --search-bounds`, and `check_package_c_oracle.py`:
+
+| Input | Regime | `keyEntryPairs` (`one`, Lean = Python) | `keyEntryPairs` (`two`, Lean = Python) |
+| --- | --- | ---: | ---: |
+| `depot_only_m0` | feasible (`allQ`) | 0 | 0 |
+| `two_leaves_neg_m2` | feasible (`lower`) | 0 | 0 |
+| `root_mismatch` | `root_mismatch` | 0 | 0 |
+| `hub_order_10_3_m2` | feasible (`lower`) | 3 | 6 |
+| `hub_order_3_10_m2` | feasible (`lower`) | 3 | 6 |
+| `dup_rich_uniform_m4` | feasible (`lower`) | 189 | 378 |
+| `distinct_prime_m4` | feasible (`lower`) | 2298 | 4596 |
+| `signed_path_m2` | feasible (`lower`) | 3 | 6 |
+| `deep_infeasible_hub` | `compatible_empty` | 189 | 189 |
+| `join_collision_m3` | feasible (`lower`) | 128 | 256 |
+
+- **`round22_oracle.py`**: `EXIT_CODE=0`, exact match on all 10 cases × 2 modes (`one`, `two`), verifying `keyEntryPairs`, `dedupProbes`, `canonComps`, `seedsRaw`, `seedsUnique`, `seedAuxCalls`, and `keyEntryPairs ≤ sum(min(|x|, |y|))`.
+- **Negative control (`round22_oracle.py --omit-first-mismatch`)**: `EXIT_CODE=1` with localized error `ValueError: hub_order_10_3_m2/one/keyEntryPairs: Lean=3, Python=0`.
+- **Round 19–21 forward & seed-call check** (`check_c4_forward.py --seed-calls --search-bounds --lean-stats ...`): `EXIT_CODE=0` (`PASS | 10/10 cases`).
+- **175-case independent oracle** (`check_package_c_oracle.py`): `EXIT_CODE=0` (`ALL CHECKS PASSED in 0.08s`).
+- No timing or memory benchmark was rerun because the uninstrumented execution paths are unchanged. Issue #26 remains open.

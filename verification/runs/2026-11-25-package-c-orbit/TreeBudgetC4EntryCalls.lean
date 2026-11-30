@@ -286,6 +286,9 @@ theorem joinSourcedMeasured_forward {N : Nat} (p c : SourcedHist N) :
       histJoinSourced_map_hist p c
   · unfold forwardView joinSourcedMeasured joinDirectMeasured
     dsimp only
+    simp only [(Round22.dedupSourcedEntries_old _).1, (Round22.dedupSourcedEntries_old _).2.1,
+      (Round22.dedupSourcedEntries_old _).2.2, (Round22.dedupHistEntries_old _).1,
+      (Round22.dedupHistEntries_old _).2.1, (Round22.dedupHistEntries_old _).2.2]
     rw [dedupSourcedCounted_length, dedupSourcedCounted_snd_eq_hist]
     simp only [List.map_map, Function.comp_def]
     funext f
@@ -320,7 +323,10 @@ theorem advanceSourcedMeasured_forward {N : Nat} (prev child : List (SourcedHist
     rw [hs]
     congr 1
     funext f
-    cases f <;> simp only [forwardCounts] <;> first
+    cases f <;> simp only [forwardCounts, (Round22.dedupSourcedEntries_old _).1,
+      (Round22.dedupSourcedEntries_old _).2.1, (Round22.dedupSourcedEntries_old _).2.2,
+      (Round22.dedupHistEntries_old _).1, (Round22.dedupHistEntries_old _).2.1,
+      (Round22.dedupHistEntries_old _).2.2] <;> first
       | rfl
       | exact hl
       | exact congrArg Prod.snd hd
@@ -371,11 +377,15 @@ theorem nodeSourcedMeasured_forward {N : Nat} (v : Fin N) (m d : Nat) (b : Bool)
   apply Prod.ext
   · unfold forwardView nodeSourcedMeasured nodeDirectMeasured
     dsimp only
-    simp only [directTopDistsCounted_fst, id_eq]
+    simp only [directTopDistsCounted_fst, (Round22.dedupSourcedEntries_old _).1,
+      (Round22.dedupHistEntries_old _).1, id_eq]
     exact hdata
   · unfold forwardView nodeSourcedMeasured nodeDirectMeasured
     dsimp only
-    simp only [directTopDistsCounted_fst]
+    simp only [directTopDistsCounted_fst, (Round22.dedupSourcedEntries_old _).1,
+      (Round22.dedupSourcedEntries_old _).2.1, (Round22.dedupSourcedEntries_old _).2.2,
+      (Round22.dedupHistEntries_old _).1, (Round22.dedupHistEntries_old _).2.1,
+      (Round22.dedupHistEntries_old _).2.2]
     rw [forwardCounts_add, forwardCounts_add, hstats]
     congr 1
     funext f
@@ -415,7 +425,7 @@ theorem orbitTableSourcedCounted_forward {N : Nat} (R : RootedTree (Fin N))
       congrArg Prod.snd hc, hstats]
     congr 2
 termination_by R.rank v
-decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
 
 /-- Replaying or assembling a certificate does not add any of these fourteen fields. -/
 @[simp] theorem assembleMeasured_forward {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
@@ -809,9 +819,9 @@ def prefixSearchBudget (prev child : List HistEntries) (k : SearchCall) : Nat :=
 
 theorem advanceDirectMeasured_search_bound (prev child : List HistEntries) (k : SearchCall) :
     searchCalls (advanceDirectMeasured prev child).2 k ≤ prefixSearchBudget prev child k := by
-  have hzero : ∀ (n a b : Nat), searchCalls
-      { prefixUniqueD := n, canonComps := a, dedupProbes := b } k = 0 := by
-    intro n a b; cases k <;> rfl
+  have hzero : ∀ (n a b kp : Nat), searchCalls
+      { prefixUniqueD := n, canonComps := a, dedupProbes := b, keyEntryPairs := kp } k = 0 := by
+    intro n a b kp; cases k <;> rfl
   unfold advanceDirectMeasured
   dsimp only
   rw [searchCalls_add, hzero, Nat.add_zero, collectStats_searchCalls]
@@ -852,12 +862,13 @@ theorem nodeDirectMeasured_search_bound (m d : Nat) (b : Bool) (w : ℚ)
   have h := foldStats_search_bound children
     (dedupHistCounted ((directTopDists m d b).map (distToHistEntries w))).1 k
   rw [dedupHistCounted_fst] at h
-  have hzero : ∀ (sc n u a p : Nat), searchCalls
-      { seedAuxCalls := sc, seedsRaw := n, seedsUnique := u, canonComps := a, dedupProbes := p } k = 0 := by
-    intro sc n u a p; cases k <;> rfl
+  have hzero : ∀ (sc n u a p kp : Nat), searchCalls
+      { seedAuxCalls := sc, seedsRaw := n, seedsUnique := u, canonComps := a,
+        dedupProbes := p, keyEntryPairs := kp } k = 0 := by
+    intro sc n u a p kp; cases k <;> rfl
   unfold nodeDirectMeasured
   dsimp only
-  simp only [directTopDistsCounted_fst]
+  simp only [directTopDistsCounted_fst, (Round22.dedupHistEntries_old _).1]
   rw [searchCalls_add, hzero, Nat.zero_add, dedupHistCounted_fst]
   exact h
 
@@ -868,7 +879,7 @@ def orbitSearchBudget {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
     nodeSearchBudget m (H v) (decide (R.parent v = R.root)) (linearWeight R s v)
       ((childrenList R v).map (orbitTableDirect R H s m)) k
 termination_by R.rank v
-decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
 
 theorem orbitTableDirectCounted_search_bound {N : Nat} (R : RootedTree (Fin N))
     (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) (k : SearchCall) :
@@ -888,7 +899,7 @@ theorem orbitTableDirectCounted_search_bound {N : Nat} (R : RootedTree (Fin N))
     simp only [collectStats_fst, List.map_map, List.attach_map_val] at h ⊢
     simpa only [Function.comp_def, orbitTableDirectCounted_fst] using h
 termination_by R.rank v
-decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
 
 theorem orbitTableSourcedCounted_search_bound {N : Nat} (R : RootedTree (Fin N))
     (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) (k : SearchCall) :
@@ -1242,7 +1253,7 @@ theorem orbitTableDirectCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
   rw [hchildren, childrenList_sum R v, hself, sum_subtree R v (nodeSeedAuxCost R H m)]
   omega
 termination_by R.rank v
-decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
 
 theorem orbitTableSourcedCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
     (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) (hv : v ≠ R.root) :
@@ -1270,7 +1281,7 @@ theorem orbitTableSourcedCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
   rw [hchildren, childrenList_sum R v, hself, sum_subtree R v (nodeSeedAuxCost R H m)]
   omega
 termination_by R.rank v
-decreasing_by exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
 
 @[simp] theorem directRootTablesCounted_seedAuxCalls {N : Nat} (R : RootedTree (Fin N))
     (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
@@ -1432,4 +1443,553 @@ end SeedAuxRegressions
 #print axioms SeedAuxRegressions.deep_zero_demand
 #print axioms SeedAuxRegressions.deep_two_two
 #print axioms SeedAuxRegressions.deep_failure_pathFour
+end UAVProof.TreeBudgetOrbitPrototype
+
+
+/-!
+Round 22: short-circuit canonical-key entry-pair comparisons (`keyEntryPairs`),
+exact three-regime solver formulas `(0, 0)`, `(F, F)`, `(F, 2F)`, and the general
+whole-run probed-key-only `E ≤ ∑ min(|x_i|, |y_i|) ≤ S * P` theorem via proof-only
+comparison-pair traces (zero runtime overhead).
+-/
+namespace UAVProof.TreeBudgetOrbitPrototype
+open UAVProof.TreeFlowExistence UAVProof.TreeBudgetSubtreeState UAVProof.TreeBudgetSubtreeExecutable
+set_option autoImplicit false
+
+@[simp] theorem keyEntryPairs_zero : (0 : EntryStats).keyEntryPairs = 0 := rfl
+
+@[simp] theorem keyEntryPairs_add (a b : EntryStats) :
+    (a + b).keyEntryPairs = a.keyEntryPairs + b.keyEntryPairs := rfl
+
+/-- Observe ordered data and `keyEntryPairs` together. -/
+def entryPairsView {α β : Type*} (f : α → β) (run : α × EntryStats) : β × Nat :=
+  (f run.1, run.2.keyEntryPairs)
+
+theorem collectStats_keyEntryPairs {α : Type*} (xs : List (α × EntryStats)) :
+    (collectStats xs).2.keyEntryPairs = (xs.map fun x => x.2.keyEntryPairs).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp only [collectStats, keyEntryPairs_add, List.map_cons, List.sum_cons, ih]
+
+theorem collectStats_entryPairs_congr {α β : Type*} (f : α → β)
+    (xs : List (α × EntryStats)) (ys : List (β × EntryStats))
+    (h : xs.map (entryPairsView f) = ys.map (entryPairsView id)) :
+    entryPairsView (List.map f) (collectStats xs) = entryPairsView id (collectStats ys) := by
+  apply Prod.ext
+  · have hh := congrArg (List.map Prod.fst) h
+    simpa only [List.map_map, entryPairsView, collectStats_fst, Function.comp_def, id_eq] using hh
+  · have hh := congrArg (fun zs => (zs.map Prod.snd).sum) h
+    simpa only [List.map_map, entryPairsView, collectStats_keyEntryPairs, Function.comp_def] using hh
+
+theorem joinSourcedMeasured_keyEntryPairs {N : Nat} (p c : SourcedHist N) :
+    entryPairsView (List.map SourcedHist.hist) (joinSourcedMeasured p c) =
+      entryPairsView id (joinDirectMeasured p.hist c.hist) := by
+  apply Prod.ext
+  · simpa only [entryPairsView, joinSourcedMeasured_fst, joinDirectMeasured_fst, id_eq] using
+      histJoinSourced_map_hist p c
+  · unfold entryPairsView joinSourcedMeasured joinDirectMeasured
+    dsimp only
+    have hm := (Round22.dedupSourcedEntries_map_hist
+      ((histJoinTablesCounted p.hist c.hist).1.map fun M =>
+        (⟨tableToEntries (c.hist.map Prod.fst) (p.hist.map Prod.fst) M [],
+          .join p.source c.source (p.hist.map Prod.fst) (c.hist.map Prod.fst)
+            (tableToCoarseCells (p.hist.map Prod.fst) (c.hist.map Prod.fst) M)⟩ : SourcedHist N))).2.2.2
+    simpa only [List.map_map, Function.comp_def] using hm
+
+theorem advanceSourcedMeasured_keyEntryPairs {N : Nat} (prev child : List (SourcedHist N)) :
+    entryPairsView (List.map SourcedHist.hist) (advanceSourcedMeasured prev child) =
+      entryPairsView id (advanceDirectMeasured (prev.map SourcedHist.hist) (child.map SourcedHist.hist)) := by
+  let ps := prev.flatMap fun p => child.map fun c => joinSourcedMeasured p c
+  let pd := (prev.map SourcedHist.hist).flatMap fun p =>
+    (child.map SourcedHist.hist).map fun c => joinDirectMeasured p c
+  have hp : ps.map (entryPairsView (List.map SourcedHist.hist)) = pd.map (entryPairsView id) := by
+    simp only [ps, pd, List.map_flatMap, List.flatMap_map, List.map_map, Function.comp_def,
+      joinSourcedMeasured_keyEntryPairs]
+  have hc := collectStats_entryPairs_congr (List.map SourcedHist.hist) ps pd hp
+  have hflat : (collectStats ps).1.flatten.map SourcedHist.hist = (collectStats pd).1.flatten := by
+    have hh := congrArg (fun x => x.1.flatten) hc
+    simpa only [entryPairsView, List.flatten_eq_flatMap, List.flatMap_map, List.map_flatMap,
+      Function.comp_def, id_eq] using hh
+  have hm := (Round22.dedupSourcedEntries_map_hist (collectStats ps).1.flatten).2.2.2
+  rw [hflat] at hm
+  apply Prod.ext
+  · simpa only [entryPairsView, advanceSourcedMeasured_fst, advanceDirectMeasured_fst, id_eq] using
+      advanceSourced_map_hist prev child
+  · change (collectStats ps).2.keyEntryPairs + _ = (collectStats pd).2.keyEntryPairs + _
+    have hs := congrArg Prod.snd hc
+    change (collectStats ps).2.keyEntryPairs = (collectStats pd).2.keyEntryPairs at hs
+    rw [hs, hm]
+
+theorem foldStats_keyEntryPairs {N : Nat} (children : List (List (SourcedHist N)))
+    (seeds : List (SourcedHist N)) :
+    entryPairsView (List.map SourcedHist.hist) (foldStats advanceSourcedMeasured children seeds) =
+      entryPairsView id (foldStats advanceDirectMeasured (children.map (List.map SourcedHist.hist))
+        (seeds.map SourcedHist.hist)) := by
+  induction children generalizing seeds with
+  | nil => rfl
+  | cons child rest ih =>
+    have hs := advanceSourcedMeasured_keyEntryPairs seeds child
+    have hv := congrArg Prod.fst hs
+    have hw := congrArg Prod.snd hs
+    change (advanceSourcedMeasured seeds child).1.map SourcedHist.hist =
+      (advanceDirectMeasured (seeds.map SourcedHist.hist) (child.map SourcedHist.hist)).1 at hv
+    have hr := ih (advanceSourcedMeasured seeds child).1
+    simp only [entryPairsView] at hs hw hr
+    rw [hv] at hr
+    apply Prod.ext
+    · have hh := congrArg Prod.fst hr
+      exact hh
+    · simpa only [entryPairsView, foldStats, List.map_cons, keyEntryPairs_add] using
+        congrArg₂ (· + ·) hw (congrArg Prod.snd hr)
+
+theorem nodeSourcedMeasured_keyEntryPairs {N : Nat} (v : Fin N) (m d : Nat) (b : Bool) (w : ℚ)
+    (children : List (List (SourcedHist N))) :
+    entryPairsView (List.map SourcedHist.hist) (nodeSourcedMeasured v m d b w children) =
+      entryPairsView id (nodeDirectMeasured m d b w (children.map (List.map SourcedHist.hist))) := by
+  let raw := (directTopDistsCounted m d b).1.map fun dist =>
+    (⟨distToHistEntries w dist, .seed v dist⟩ : SourcedHist N)
+  have hm := Round22.dedupSourcedEntries_map_hist raw
+  have hr := foldStats_keyEntryPairs children (Round22.dedupSourcedEntries raw).kept
+  simp only [entryPairsView, id_eq] at hr
+  rw [hm.1] at hr
+  simp only [raw, List.map_map, Function.comp_def] at hm hr
+  apply Prod.ext
+  · unfold entryPairsView nodeSourcedMeasured nodeDirectMeasured
+    dsimp only
+    exact congrArg Prod.fst hr
+  · unfold entryPairsView nodeSourcedMeasured nodeDirectMeasured
+    dsimp only
+    rw [keyEntryPairs_add, keyEntryPairs_add]
+    exact congrArg₂ (· + ·) hm.2.2.2 (congrArg Prod.snd hr)
+
+theorem orbitTableSourcedCounted_keyEntryPairs {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) (v : Fin N) :
+    entryPairsView (List.map SourcedHist.hist) (orbitTableSourcedCounted R H s m v) =
+      entryPairsView id (orbitTableDirectCounted R H s m v) := by
+  let cs := (childrenList R v).attach.map fun u => orbitTableSourcedCounted R H s m u.val
+  let cd := (childrenList R v).attach.map fun u => orbitTableDirectCounted R H s m u.val
+  have hc := collectStats_entryPairs_congr (List.map SourcedHist.hist) cs cd (by
+    simp only [cs, cd, List.map_map, Function.comp_def]
+    apply List.map_congr_left
+    intro u _
+    exact orbitTableSourcedCounted_keyEntryPairs R H s m u.val)
+  have hv := congrArg Prod.fst hc
+  change (collectStats cs).1.map (List.map SourcedHist.hist) = (collectStats cd).1 at hv
+  have hn := nodeSourcedMeasured_keyEntryPairs v m (H v) (decide (R.parent v = R.root))
+    (linearWeight R s v) (collectStats cs).1
+  simp only [entryPairsView, id_eq] at hn
+  rw [hv] at hn
+  have hdata := congrArg Prod.fst hn
+  have hstats := congrArg Prod.snd hn
+  dsimp only at hdata hstats
+  rw [orbitTableSourcedCounted, orbitTableDirectCounted]
+  apply Prod.ext
+  · exact hdata
+  · change 0 + (collectStats cs).2.keyEntryPairs + _ = 0 + (collectStats cd).2.keyEntryPairs + _
+    rw [show (collectStats cs).2.keyEntryPairs = (collectStats cd).2.keyEntryPairs from
+      congrArg Prod.snd hc, hstats]
+termination_by R.rank v
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+theorem sourcedRootTablesCounted_keyEntryPairs {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (sourcedRootTablesCounted R H s m).2.keyEntryPairs =
+      (directRootTablesCounted R H s m).2.keyEntryPairs := by
+  simp only [sourcedRootTablesCounted, directRootTablesCounted, collectStats_keyEntryPairs,
+    List.map_map, Function.comp_def, keyEntryPairs_add, Nat.zero_add]
+  congr 1
+  apply List.map_congr_left
+  intro u _
+  exact congrArg Prod.snd (orbitTableSourcedCounted_keyEntryPairs R H s m u)
+
+@[simp] theorem assembleMeasured_keyEntryPairs {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
+    (T : ℚ) (tables : List (Fin N × List (SourcedHist N))) :
+    (assembleMeasured R s T tables).2.keyEntryPairs = 0 := by
+  unfold assembleMeasured
+  cases assembleCertFromTablesCounted R s T tables <;> rfl
+
+@[simp] theorem finishMeasured_keyEntryPairs {N : Nat} (R : RootedTree (Fin N)) (s : Fin N → ℚ)
+    (tables : List (Fin N × List (SourcedHist N))) (reg : BudgetRegion) :
+    (finishMeasured R s tables reg).2.keyEntryPairs = 0 := by
+  cases reg <;> simp [finishMeasured]
+
+/-- Single forward-pass total canonical-key entry-pair comparisons `F`. -/
+def keyEntryPairsPassTotal {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) : Nat :=
+  (directRootTablesCounted R H s m).2.keyEntryPairs
+
+theorem keyEntryPairs_no_children {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) (hc : childrenList R R.root = []) :
+    keyEntryPairsPassTotal R H s m = 0 := by
+  simp [keyEntryPairsPassTotal, directRootTablesCounted, hc, collectStats]
+
+/-- Single-pass optimal solver `keyEntryPairs`: `0` on root mismatch, `F` otherwise. -/
+theorem solveOrbitOptCertSinglePassCounted_keyEntryPairs {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (solveOrbitOptCertSinglePassCounted R H s m).2.keyEntryPairs =
+      if ((childrenList R R.root).map H).sum = m then keyEntryPairsPassTotal R H s m else 0 := by
+  unfold solveOrbitOptCertSinglePassCounted keyEntryPairsPassTotal
+  dsimp only
+  split_ifs <;> simp [sourcedRootTablesCounted_keyEntryPairs]
+
+/-- Two-pass optimal solver `keyEntryPairs`: `0` on root mismatch, `F` on compatible `emptyQ`,
+and `2 * F` when feasible (`allQ` or `lower q`). -/
+theorem solveOrbitOptCertCounted_keyEntryPairs {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m : Nat) :
+    (solveOrbitOptCertCounted R H s m).2.keyEntryPairs =
+      if ((childrenList R R.root).map H).sum = m then
+        match orbitRegion R H s m with
+        | .emptyQ => keyEntryPairsPassTotal R H s m
+        | .allQ | .lower _ => 2 * keyEntryPairsPassTotal R H s m
+      else 0 := by
+  unfold solveOrbitOptCertCounted keyEntryPairsPassTotal
+  dsimp only
+  split_ifs with hm
+  · have hreg : (directRootTablesCounted R H s m).1.foldl
+        (fun z xs => interRegion z (branchRegion xs)) .allQ = orbitRegion R H s m := by
+      simp [orbitRegion, hm, List.foldl_map]
+    simp only [hreg]
+    cases orbitRegion R H s m <;> simp [sourcedRootTablesCounted_keyEntryPairs, Nat.two_mul]
+  · rfl
+
+/-! ### Proof-only whole-run comparison-pair traces and probed-key-only `S * P` theorems -/
+
+def joinDirectProbeTrace (p c : HistEntries) : List (HistEntries × HistEntries) :=
+  let raw := (histJoinTables p c).map fun M => tableToEntries (c.map Prod.fst) (p.map Prod.fst) M []
+  Round22.dedupAuxPairs canonCounted [] raw
+
+def advanceDirectProbeTrace (prev child : List HistEntries) : List (HistEntries × HistEntries) :=
+  let inner := prev.flatMap fun p => child.flatMap fun c => joinDirectProbeTrace p c
+  let outerRaw := prev.flatMap fun p => child.flatMap fun c => histJoinExecDedup p c
+  inner ++ Round22.dedupAuxPairs canonCounted [] outerRaw
+
+def foldDirectProbeTrace : List (List HistEntries) → List HistEntries → List (HistEntries × HistEntries)
+  | [], _ => []
+  | child :: rest, prev =>
+    advanceDirectProbeTrace prev child ++ foldDirectProbeTrace rest (advanceExecDedup prev child)
+
+def nodeDirectProbeTrace (m d : Nat) (rootChild : Bool) (w : ℚ)
+    (children : List (List HistEntries)) : List (HistEntries × HistEntries) :=
+  let raw := (directTopDists m d rootChild).map (distToHistEntries w)
+  let seeds := dedupByKey canon raw
+  Round22.dedupAuxPairs canonCounted [] raw ++ foldDirectProbeTrace children seeds
+
+def orbitTableDirectProbeTrace {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) (v : Fin N) : List (HistEntries × HistEntries) :=
+  ((childrenList R v).attach.flatMap fun u => orbitTableDirectProbeTrace R H s m u.val) ++
+    nodeDirectProbeTrace m (H v) (decide (R.parent v = R.root)) (linearWeight R s v)
+      ((childrenList R v).map (orbitTableDirect R H s m))
+termination_by R.rank v
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+def directRootProbeTrace {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) : List (HistEntries × HistEntries) :=
+  (childrenList R R.root).flatMap fun u => orbitTableDirectProbeTrace R H s m u
+
+def singlePassProbeTrace {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) : List (HistEntries × HistEntries) :=
+  if ((childrenList R R.root).map H).sum = m then directRootProbeTrace R H s m else []
+
+def twoPassProbeTrace {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) : List (HistEntries × HistEntries) :=
+  if ((childrenList R R.root).map H).sum = m then
+    match orbitRegion R H s m with
+    | .emptyQ => directRootProbeTrace R H s m
+    | .allQ | .lower _ => directRootProbeTrace R H s m ++ directRootProbeTrace R H s m
+  else []
+
+private theorem joinDirectProbeTrace_spec (p c : HistEntries) :
+    (joinDirectProbeTrace p c).length = (joinDirectMeasured p c).2.dedupProbes ∧
+      ((joinDirectProbeTrace p c).map fun q => (Round22.eqEntries q.1 q.2).2).sum =
+        (joinDirectMeasured p c).2.keyEntryPairs := by
+  unfold joinDirectProbeTrace joinDirectMeasured Round22.dedupHistEntries
+  simp only [histJoinTablesCounted_fst]
+  exact ⟨Round22.dedupAuxPairs_length _ _ _, Round22.dedupAuxPairs_entries _ _ _⟩
+
+private theorem dedupProbes_collectStats {α : Type*} (xs : List (α × EntryStats)) :
+    (collectStats xs).2.dedupProbes = (xs.map fun x => x.2.dedupProbes).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [collectStats, List.map_cons, List.sum_cons]
+    change x.2.dedupProbes + (collectStats xs).2.dedupProbes = _
+    rw [ih]
+
+private theorem sum_map_flatMap {α β : Type*} (xs : List α) (f : α → List β) (g : β → Nat) :
+    ((xs.flatMap f).map g).sum = (xs.map fun x => ((f x).map g).sum).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [List.flatMap_cons, List.map_append, List.sum_append, ih]
+
+private theorem advanceDirectProbeTrace_spec (prev child : List HistEntries) :
+    (advanceDirectProbeTrace prev child).length = (advanceDirectMeasured prev child).2.dedupProbes ∧
+      ((advanceDirectProbeTrace prev child).map fun q => (Round22.eqEntries q.1 q.2).2).sum =
+        (advanceDirectMeasured prev child).2.keyEntryPairs := by
+  unfold advanceDirectProbeTrace advanceDirectMeasured Round22.dedupHistEntries
+  dsimp only
+  have hflat : (collectStats (prev.flatMap fun p => child.map fun c => joinDirectMeasured p c)).1.flatten =
+      prev.flatMap fun p => child.flatMap fun c => histJoinExecDedup p c := by
+    simp only [collectStats_fst, List.map_flatMap, List.map_map, Function.comp_def,
+      joinDirectMeasured_fst, List.flatten_eq_flatMap, List.flatMap_assoc, List.flatMap_map, id_eq]
+  rw [hflat]
+  have hinnerL : (prev.flatMap fun p => child.flatMap fun c => joinDirectProbeTrace p c).length =
+      (collectStats (prev.flatMap fun p => child.map fun c => joinDirectMeasured p c)).2.dedupProbes := by
+    rw [dedupProbes_collectStats, sum_map_flatMap]
+    simp only [List.length_flatMap]
+    congr 1
+    apply List.map_congr_left
+    intro p _
+    rw [List.map_map]
+    congr 1
+    apply List.map_congr_left
+    intro c _
+    exact (joinDirectProbeTrace_spec p c).1
+  have hinnerE : ((prev.flatMap fun p => child.flatMap fun c => joinDirectProbeTrace p c).map
+        fun q => (Round22.eqEntries q.1 q.2).2).sum =
+      (collectStats (prev.flatMap fun p => child.map fun c => joinDirectMeasured p c)).2.keyEntryPairs := by
+    rw [collectStats_keyEntryPairs, sum_map_flatMap, sum_map_flatMap]
+    congr 1
+    apply List.map_congr_left
+    intro p _
+    rw [sum_map_flatMap, List.map_map]
+    congr 1
+    apply List.map_congr_left
+    intro c _
+    exact (joinDirectProbeTrace_spec p c).2
+  constructor
+  · rw [List.length_append, hinnerL, Round22.dedupAuxPairs_length]
+    rfl
+  · rw [List.map_append, List.sum_append, hinnerE, Round22.dedupAuxPairs_entries]
+    rfl
+
+private theorem foldDirectProbeTrace_spec (children : List (List HistEntries)) (prev : List HistEntries) :
+    (foldDirectProbeTrace children prev).length = (foldStats advanceDirectMeasured children prev).2.dedupProbes ∧
+      ((foldDirectProbeTrace children prev).map fun q => (Round22.eqEntries q.1 q.2).2).sum =
+        (foldStats advanceDirectMeasured children prev).2.keyEntryPairs := by
+  induction children generalizing prev with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons child rest ih =>
+    have hstep := advanceDirectProbeTrace_spec prev child
+    have hrest := ih (advanceDirectMeasured prev child).1
+    rw [advanceDirectMeasured_fst] at hrest
+    constructor
+    · simp only [foldDirectProbeTrace, foldStats, List.length_append, advanceDirectMeasured_fst, hstep.1, hrest.1]; rfl
+    · simp only [foldDirectProbeTrace, foldStats, List.map_append, List.sum_append, advanceDirectMeasured_fst, hstep.2, hrest.2]; rfl
+
+private theorem nodeDirectProbeTrace_spec (m d : Nat) (b : Bool) (w : ℚ)
+    (children : List (List HistEntries)) :
+    (nodeDirectProbeTrace m d b w children).length =
+        (nodeDirectMeasured m d b w children).2.dedupProbes ∧
+      ((nodeDirectProbeTrace m d b w children).map fun q => (Round22.eqEntries q.1 q.2).2).sum =
+        (nodeDirectMeasured m d b w children).2.keyEntryPairs := by
+  unfold nodeDirectProbeTrace nodeDirectMeasured Round22.dedupHistEntries
+  dsimp only
+  simp only [directTopDistsCounted_fst]
+  have hkept : (Round22.dedupAux canonCounted [] ((directTopDists m d b).map (distToHistEntries w))).kept =
+      dedupByKey canon ((directTopDists m d b).map (distToHistEntries w)) := by
+    have h1 := (Round22.dedupHistEntries_old ((directTopDists m d b).map (distToHistEntries w))).1
+    simpa [Round22.dedupHistEntries, dedupHistCounted_fst] using h1
+  rw [hkept]
+  have hfold := foldDirectProbeTrace_spec children (dedupByKey canon ((directTopDists m d b).map (distToHistEntries w)))
+  constructor
+  · rw [List.length_append, Round22.dedupAuxPairs_length, hfold.1]; rfl
+  · rw [List.map_append, List.sum_append, Round22.dedupAuxPairs_entries, hfold.2]; rfl
+
+private theorem orbitTableDirectProbeTrace_spec {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) (v : Fin N) :
+    (orbitTableDirectProbeTrace R H s m v).length =
+        (orbitTableDirectCounted R H s m v).2.dedupProbes ∧
+      ((orbitTableDirectProbeTrace R H s m v).map fun q => (Round22.eqEntries q.1 q.2).2).sum =
+        (orbitTableDirectCounted R H s m v).2.keyEntryPairs := by
+  rw [orbitTableDirectProbeTrace, orbitTableDirectCounted]
+  have hchL : ((childrenList R v).attach.flatMap fun u => orbitTableDirectProbeTrace R H s m u.val).length =
+      (collectStats ((childrenList R v).attach.map fun u => orbitTableDirectCounted R H s m u.val)).2.dedupProbes := by
+    rw [dedupProbes_collectStats]
+    simp only [List.length_flatMap, List.map_map, Function.comp_def]
+    congr 1
+    apply List.map_congr_left
+    intro u _
+    exact (orbitTableDirectProbeTrace_spec R H s m u.val).1
+  have hchE : (((childrenList R v).attach.flatMap fun u => orbitTableDirectProbeTrace R H s m u.val).map
+        fun q => (Round22.eqEntries q.1 q.2).2).sum =
+      (collectStats ((childrenList R v).attach.map fun u => orbitTableDirectCounted R H s m u.val)).2.keyEntryPairs := by
+    rw [collectStats_keyEntryPairs, sum_map_flatMap, List.map_map]
+    congr 1
+    apply List.map_congr_left
+    intro u _
+    exact (orbitTableDirectProbeTrace_spec R H s m u.val).2
+  have hchList : (collectStats ((childrenList R v).attach.map fun u => orbitTableDirectCounted R H s m u.val)).1 =
+      (childrenList R v).map (orbitTableDirect R H s m) := by
+    simp only [collectStats_fst, List.map_map, Function.comp_def, orbitTableDirectCounted_fst,
+      List.attach_map_val]
+  have hnode := nodeDirectProbeTrace_spec m (H v) (decide (R.parent v = R.root)) (linearWeight R s v)
+    ((childrenList R v).map (orbitTableDirect R H s m))
+  constructor
+  · rw [List.length_append, hchL, hnode.1, ← hchList]
+    change _ = 0 + _ + _
+    rw [Nat.zero_add]
+  · rw [List.map_append, List.sum_append, hchE, hnode.2, ← hchList]
+    change _ = 0 + _ + _
+    rw [Nat.zero_add]
+termination_by R.rank v
+decreasing_by all_goals exact R.child_rank ((mem_childrenList R v u.val).mp u.property)
+
+theorem directRootProbeTrace_spec {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) :
+    (directRootProbeTrace R H s m).length = (directRootTablesCounted R H s m).2.dedupProbes ∧
+      ((directRootProbeTrace R H s m).map fun q => (Round22.eqEntries q.1 q.2).2).sum =
+        (directRootTablesCounted R H s m).2.keyEntryPairs := by
+  unfold directRootProbeTrace directRootTablesCounted
+  constructor
+  · rw [dedupProbes_collectStats]
+    simp only [List.length_flatMap, List.map_map, Function.comp_def]
+    congr 1
+    apply List.map_congr_left
+    intro u _
+    change (orbitTableDirectProbeTrace R H s m u).length = 0 + (orbitTableDirectCounted R H s m u).2.dedupProbes
+    rw [Nat.zero_add, (orbitTableDirectProbeTrace_spec R H s m u).1]
+  · rw [collectStats_keyEntryPairs, sum_map_flatMap, List.map_map]
+    congr 1
+    apply List.map_congr_left
+    intro u _
+    change ((orbitTableDirectProbeTrace R H s m u).map fun q => (Round22.eqEntries q.1 q.2).2).sum =
+      0 + (orbitTableDirectCounted R H s m u).2.keyEntryPairs
+    rw [Nat.zero_add, (orbitTableDirectProbeTrace_spec R H s m u).2]
+
+theorem singlePassProbeTrace_spec {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) :
+    (singlePassProbeTrace R H s m).length = (solveOrbitOptCertSinglePassCounted R H s m).2.dedupProbes ∧
+      ((singlePassProbeTrace R H s m).map fun q => (Round22.eqEntries q.1 q.2).2).sum =
+        (solveOrbitOptCertSinglePassCounted R H s m).2.keyEntryPairs := by
+  have hP : (solveOrbitOptCertSinglePassCounted R H s m).2.dedupProbes =
+      if ((childrenList R R.root).map H).sum = m then
+        (directRootTablesCounted R H s m).2.dedupProbes
+      else 0 := by
+    have hf := congrFun (solveOrbitOptCertSinglePassCounted_forward R H s m) .dedupProbes
+    change (solveOrbitOptCertSinglePassCounted R H s m).2.dedupProbes = _ at hf
+    rw [hf]
+    split_ifs <;> rfl
+  have hE := solveOrbitOptCertSinglePassCounted_keyEntryPairs R H s m
+  unfold keyEntryPairsPassTotal at hE
+  unfold singlePassProbeTrace
+  split_ifs with hm
+  · rw [if_pos hm] at hP hE
+    rw [hP, hE]
+    exact directRootProbeTrace_spec R H s m
+  · rw [if_neg hm] at hP hE
+    simp [hP, hE]
+
+theorem twoPassProbeTrace_spec {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
+    (s : Fin N → ℚ) (m : Nat) :
+    (twoPassProbeTrace R H s m).length = (solveOrbitOptCertCounted R H s m).2.dedupProbes ∧
+      ((twoPassProbeTrace R H s m).map fun q => (Round22.eqEntries q.1 q.2).2).sum =
+        (solveOrbitOptCertCounted R H s m).2.keyEntryPairs := by
+  have hP : (solveOrbitOptCertCounted R H s m).2.dedupProbes =
+      if ((childrenList R R.root).map H).sum = m then
+        match orbitRegion R H s m with
+        | .emptyQ => (directRootTablesCounted R H s m).2.dedupProbes
+        | .allQ | .lower _ => 2 * (directRootTablesCounted R H s m).2.dedupProbes
+      else 0 := by
+    have hf := congrFun (solveOrbitOptCertCounted_forward R H s m) .dedupProbes
+    change (solveOrbitOptCertCounted R H s m).2.dedupProbes = _ at hf
+    rw [hf]
+    split_ifs
+    · cases orbitRegion R H s m
+      · rfl
+      · change (directRootTablesCounted R H s m).2.dedupProbes +
+          (directRootTablesCounted R H s m).2.dedupProbes = _
+        rw [Nat.two_mul]
+      · change (directRootTablesCounted R H s m).2.dedupProbes +
+          (directRootTablesCounted R H s m).2.dedupProbes = _
+        rw [Nat.two_mul]
+    · rfl
+  have hE := solveOrbitOptCertCounted_keyEntryPairs R H s m
+  have hd := directRootProbeTrace_spec R H s m
+  unfold keyEntryPairsPassTotal at hE
+  unfold twoPassProbeTrace
+  split_ifs with hm
+  · rw [if_pos hm] at hP hE
+    rw [hP, hE]
+    cases orbitRegion R H s m
+    · exact hd
+    · constructor
+      · rw [List.length_append, hd.1, Nat.two_mul]
+      · rw [List.map_append, List.sum_append, hd.2, Nat.two_mul]
+    · constructor
+      · rw [List.length_append, hd.1, Nat.two_mul]
+      · rw [List.map_append, List.sum_append, hd.2, Nat.two_mul]
+  · rw [if_neg hm] at hP hE
+    simp [hP, hE]
+
+/-- Whole-run probed-key-only `E ≤ ∑ min(|x_i|, |y_i|)` and `E ≤ S * P` for the single-pass solver. -/
+theorem solveOrbitOptCertSinglePassCounted_keyEntryPairs_bounds {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m S : Nat) :
+    let st := (solveOrbitOptCertSinglePassCounted R H s m).2
+    st.keyEntryPairs ≤ ((singlePassProbeTrace R H s m).map fun p => min p.1.length p.2.length).sum ∧
+    ((∀ p ∈ singlePassProbeTrace R H s m, min p.1.length p.2.length ≤ S) →
+      st.keyEntryPairs ≤ S * st.dedupProbes) := by
+  have hsp := singlePassProbeTrace_spec R H s m
+  dsimp only
+  rw [← hsp.1, ← hsp.2]
+  exact ⟨Round22.sum_eqEntries_le_sum_min _, Round22.sum_eqEntries_le_mul_length _ S⟩
+
+/-- Whole-run probed-key-only `E ≤ ∑ min(|x_i|, |y_i|)` and `E ≤ S * P` for the two-pass solver. -/
+theorem solveOrbitOptCertCounted_keyEntryPairs_bounds {N : Nat} (R : RootedTree (Fin N))
+    (H : Fin N → Nat) (s : Fin N → ℚ) (m S : Nat) :
+    let st := (solveOrbitOptCertCounted R H s m).2
+    st.keyEntryPairs ≤ ((twoPassProbeTrace R H s m).map fun p => min p.1.length p.2.length).sum ∧
+    ((∀ p ∈ twoPassProbeTrace R H s m, min p.1.length p.2.length ≤ S) →
+      st.keyEntryPairs ≤ S * st.dedupProbes) := by
+  have htp := twoPassProbeTrace_spec R H s m
+  dsimp only
+  rw [← htp.1, ← htp.2]
+  exact ⟨Round22.sum_eqEntries_le_sum_min _, Round22.sum_eqEntries_le_mul_length _ S⟩
+
+namespace KeyEntryPairsRegressions
+open UAVProof.TreeBudgetBranchExamples UAVProof.TreeBudgetCheckerExamples
+open UAVProof.TreeBudgetExamples UAVProof.TreeFlowExamples
+
+theorem root_mismatch :
+    (solveOrbitOptCertSinglePassCounted centerThree ![1,0,1] ![-3,0,-2] 3).2.keyEntryPairs = 0 ∧
+      (solveOrbitOptCertCounted centerThree ![1,0,1] ![-3,0,-2] 3).2.keyEntryPairs = 0 := by
+  decide +kernel
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+theorem deep_failure_pathFour :
+    let one := (solveOrbitOptCertSinglePassCounted pathFour ![0,1,0,1] ![0,0,0,1] 1).2
+    let two := (solveOrbitOptCertCounted pathFour ![0,1,0,1] ![0,0,0,1] 1).2
+    orbitRegion pathFour ![0,1,0,1] ![0,0,0,1] 1 = .emptyQ ∧
+      one.keyEntryPairs = two.keyEntryPairs := by
+  refine ⟨ForwardRegressions.deep_failure_work.1, ?_⟩
+  rw [solveOrbitOptCertSinglePassCounted_keyEntryPairs, solveOrbitOptCertCounted_keyEntryPairs,
+    if_pos (by decide +kernel), if_pos (by decide +kernel), ForwardRegressions.deep_failure_work.1]
+
+theorem feasible_negative_budget :
+    (solveOrbitOptCertCounted centerThree ![1,0,1] ![-3,0,-2] 2).2.keyEntryPairs =
+      2 * (solveOrbitOptCertSinglePassCounted centerThree ![1,0,1] ![-3,0,-2] 2).2.keyEntryPairs := by
+  rw [solveOrbitOptCertCounted_keyEntryPairs, solveOrbitOptCertSinglePassCounted_keyEntryPairs,
+    if_pos (by decide +kernel), if_pos (by decide +kernel)]
+  have hr : orbitRegion centerThree ![1,0,1] ![-3,0,-2] 2 = .lower (-2) := by decide +kernel
+  rw [hr]
+
+end KeyEntryPairsRegressions
+
+#print axioms joinSourcedMeasured_keyEntryPairs
+#print axioms advanceSourcedMeasured_keyEntryPairs
+#print axioms foldStats_keyEntryPairs
+#print axioms nodeSourcedMeasured_keyEntryPairs
+#print axioms orbitTableSourcedCounted_keyEntryPairs
+#print axioms sourcedRootTablesCounted_keyEntryPairs
+#print axioms keyEntryPairs_no_children
+#print axioms solveOrbitOptCertSinglePassCounted_keyEntryPairs
+#print axioms solveOrbitOptCertCounted_keyEntryPairs
+#print axioms directRootProbeTrace_spec
+#print axioms singlePassProbeTrace_spec
+#print axioms twoPassProbeTrace_spec
+#print axioms solveOrbitOptCertSinglePassCounted_keyEntryPairs_bounds
+#print axioms solveOrbitOptCertCounted_keyEntryPairs_bounds
+#print axioms KeyEntryPairsRegressions.root_mismatch
+#print axioms KeyEntryPairsRegressions.deep_failure_pathFour
+#print axioms KeyEntryPairsRegressions.feasible_negative_budget
 end UAVProof.TreeBudgetOrbitPrototype

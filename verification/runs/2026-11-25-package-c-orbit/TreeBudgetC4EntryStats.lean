@@ -1,6 +1,6 @@
 import TreeBudgetC4ReplayForest
 import TreeBudgetC4TransportStats
-import TreeBudgetC4KeyStats
+import Round22Core
 
 /-! Single-traversal instrumentation. Statistics live outside `Option`, including on failure.
 The two timed entry points remain the original uninstrumented functions. -/
@@ -78,6 +78,7 @@ structure EntryStats where
   prefixUniqueD : Nat := 0
   canonComps : Nat := 0
   dedupProbes : Nat := 0
+  keyEntryPairs : Nat := 0
   sourcedNodesCreated : Nat := 0
   summedSourcedEntriesAtReturn : Nat := 0
   summedUnfoldedSourceNodesAtReturn : Nat := 0
@@ -108,6 +109,7 @@ instance : Add EntryStats := ⟨fun a b => {
   prefixUniqueD := a.prefixUniqueD + b.prefixUniqueD
   canonComps := a.canonComps + b.canonComps
   dedupProbes := a.dedupProbes + b.dedupProbes
+  keyEntryPairs := a.keyEntryPairs + b.keyEntryPairs
   sourcedNodesCreated := a.sourcedNodesCreated + b.sourcedNodesCreated
   summedSourcedEntriesAtReturn := a.summedSourcedEntriesAtReturn + b.summedSourcedEntriesAtReturn
   summedUnfoldedSourceNodesAtReturn := a.summedUnfoldedSourceNodesAtReturn + b.summedUnfoldedSourceNodesAtReturn
@@ -148,9 +150,10 @@ theorem foldStats_fst {α β : Type*} (f : α → β → α × EntryStats)
 def joinDirectMeasured (p c : HistEntries) : List HistEntries × EntryStats :=
   let tables := histJoinTablesCounted p c
   let raw := tables.1.map fun M => tableToEntries (c.map Prod.fst) (p.map Prod.fst) M []
-  let out := dedupHistCounted raw
-  (out.1, { enumeration := tables.2, rawA := raw.length, pairUniqueB := out.1.length
-            canonComps := out.2.2, dedupProbes := out.2.1.wholeKeyProbes })
+  let out := Round22.dedupHistEntries raw
+  (out.kept, { enumeration := tables.2, rawA := raw.length, pairUniqueB := out.kept.length
+               canonComps := out.canonComps, dedupProbes := out.probes,
+               keyEntryPairs := out.entries })
 
 def joinSourcedMeasured {N : Nat} (p c : SourcedHist N) : List (SourcedHist N) × EntryStats :=
   let tables := histJoinTablesCounted p.hist c.hist
@@ -159,81 +162,84 @@ def joinSourcedMeasured {N : Nat} (p c : SourcedHist N) : List (SourcedHist N) �
   let raw := tables.1.map fun M =>
     (⟨tableToEntries cols rows M [],
       .join p.source c.source rows cols (tableToCoarseCells rows cols M)⟩ : SourcedHist N)
-  let out := dedupSourcedCounted raw
-  (out.1, { enumeration := tables.2, rawA := raw.length, pairUniqueB := out.1.length
-            canonComps := out.2.2, dedupProbes := out.2.1.wholeKeyProbes
-            sourcedNodesCreated := raw.length })
+  let out := Round22.dedupSourcedEntries raw
+  (out.kept, { enumeration := tables.2, rawA := raw.length, pairUniqueB := out.kept.length
+               canonComps := out.canonComps, dedupProbes := out.probes,
+               keyEntryPairs := out.entries, sourcedNodesCreated := raw.length })
 
 @[simp] theorem joinDirectMeasured_fst (p c : HistEntries) :
     (joinDirectMeasured p c).1 = histJoinExecDedup p c := by
-  simp [joinDirectMeasured, dedupHistCounted_fst, histJoinTablesCounted_fst,
-    histJoinExecDedup, histJoinExec]
+  simp [joinDirectMeasured, (Round22.dedupHistEntries_old _).1, dedupHistCounted_fst,
+    histJoinTablesCounted_fst, histJoinExecDedup, histJoinExec]
 
 @[simp] theorem joinSourcedMeasured_fst {N : Nat} (p c : SourcedHist N) :
     (joinSourcedMeasured p c).1 = histJoinSourced p c := by
-  simp [joinSourcedMeasured, dedupSourcedCounted_fst, histJoinTablesCounted_fst,
-    histJoinSourced]
+  simp [joinSourcedMeasured, (Round22.dedupSourcedEntries_old _).1, dedupSourcedCounted_fst,
+    histJoinTablesCounted_fst, histJoinSourced]
 
 def advanceDirectMeasured (prev child : List HistEntries) : List HistEntries × EntryStats :=
   let pairs := collectStats (prev.flatMap fun p => child.map fun c => joinDirectMeasured p c)
-  let out := dedupHistCounted pairs.1.flatten
-  (out.1, pairs.2 + {
-    prefixUniqueD := out.1.length
-    canonComps := out.2.2
-    dedupProbes := out.2.1.wholeKeyProbes })
+  let out := Round22.dedupHistEntries pairs.1.flatten
+  (out.kept, pairs.2 + {
+    prefixUniqueD := out.kept.length
+    canonComps := out.canonComps
+    dedupProbes := out.probes
+    keyEntryPairs := out.entries })
 
 def advanceSourcedMeasured {N : Nat} (prev child : List (SourcedHist N)) :
     List (SourcedHist N) × EntryStats :=
   let pairs := collectStats (prev.flatMap fun p => child.map fun c => joinSourcedMeasured p c)
-  let out := dedupSourcedCounted pairs.1.flatten
-  (out.1, pairs.2 + {
-    prefixUniqueD := out.1.length
-    canonComps := out.2.2
-    dedupProbes := out.2.1.wholeKeyProbes })
+  let out := Round22.dedupSourcedEntries pairs.1.flatten
+  (out.kept, pairs.2 + {
+    prefixUniqueD := out.kept.length
+    canonComps := out.canonComps
+    dedupProbes := out.probes
+    keyEntryPairs := out.entries })
 
 @[simp] theorem advanceDirectMeasured_fst (prev child : List HistEntries) :
     (advanceDirectMeasured prev child).1 = advanceExecDedup prev child := by
-  simp [advanceDirectMeasured, dedupHistCounted_fst, advanceExecDedup,
-    List.map_flatMap, List.map_map, List.flatten_eq_flatMap, List.flatMap_assoc,
+  simp [advanceDirectMeasured, (Round22.dedupHistEntries_old _).1, dedupHistCounted_fst,
+    advanceExecDedup, List.map_flatMap, List.map_map, List.flatten_eq_flatMap, List.flatMap_assoc,
     List.flatMap_map]
 
 @[simp] theorem advanceSourcedMeasured_fst {N : Nat} (prev child : List (SourcedHist N)) :
     (advanceSourcedMeasured prev child).1 = advanceSourced prev child := by
-  simp [advanceSourcedMeasured, dedupSourcedCounted_fst, advanceSourced,
-    List.map_flatMap, List.map_map, List.flatten_eq_flatMap, List.flatMap_assoc,
+  simp [advanceSourcedMeasured, (Round22.dedupSourcedEntries_old _).1, dedupSourcedCounted_fst,
+    advanceSourced, List.map_flatMap, List.map_map, List.flatten_eq_flatMap, List.flatMap_assoc,
     List.flatMap_map]
 
 def nodeDirectMeasured (m d : Nat) (rootChild : Bool) (w : ℚ)
     (children : List (List HistEntries)) : List HistEntries × EntryStats :=
   let dists := directTopDistsCounted m d rootChild
   let raw := dists.1.map (distToHistEntries w)
-  let seeds := dedupHistCounted raw
-  let out := foldStats advanceDirectMeasured children seeds.1
-  (out.1, { seedAuxCalls := dists.2, seedsRaw := raw.length, seedsUnique := seeds.1.length
-            canonComps := seeds.2.2, dedupProbes := seeds.2.1.wholeKeyProbes } + out.2)
+  let seeds := Round22.dedupHistEntries raw
+  let out := foldStats advanceDirectMeasured children seeds.kept
+  (out.1, { seedAuxCalls := dists.2, seedsRaw := raw.length, seedsUnique := seeds.kept.length
+            canonComps := seeds.canonComps, dedupProbes := seeds.probes,
+            keyEntryPairs := seeds.entries } + out.2)
 
 def nodeSourcedMeasured {N : Nat} (v : Fin N) (m d : Nat) (rootChild : Bool) (w : ℚ)
     (children : List (List (SourcedHist N))) : List (SourcedHist N) × EntryStats :=
   let dists := directTopDistsCounted m d rootChild
   let raw := dists.1.map fun dist =>
     (⟨distToHistEntries w dist, .seed v dist⟩ : SourcedHist N)
-  let seeds := dedupSourcedCounted raw
-  let out := foldStats advanceSourcedMeasured children seeds.1
-  (out.1, { seedAuxCalls := dists.2, seedsRaw := raw.length, seedsUnique := seeds.1.length
-            canonComps := seeds.2.2, dedupProbes := seeds.2.1.wholeKeyProbes
-            sourcedNodesCreated := raw.length } + out.2)
+  let seeds := Round22.dedupSourcedEntries raw
+  let out := foldStats advanceSourcedMeasured children seeds.kept
+  (out.1, { seedAuxCalls := dists.2, seedsRaw := raw.length, seedsUnique := seeds.kept.length
+            canonComps := seeds.canonComps, dedupProbes := seeds.probes,
+            keyEntryPairs := seeds.entries, sourcedNodesCreated := raw.length } + out.2)
 
 @[simp] theorem nodeDirectMeasured_fst (m d : Nat) (b : Bool) (w : ℚ)
     (children : List (List HistEntries)) :
     (nodeDirectMeasured m d b w children).1 = nodeExecListDirect m d b w children := by
   simp [nodeDirectMeasured, foldStats_fst _ _ advanceDirectMeasured_fst,
-    dedupHistCounted_fst, nodeExecListDirect]
+    (Round22.dedupHistEntries_old _).1, dedupHistCounted_fst, nodeExecListDirect]
 
 @[simp] theorem nodeSourcedMeasured_fst {N : Nat} (v : Fin N) (m d : Nat) (b : Bool) (w : ℚ)
     (children : List (List (SourcedHist N))) :
     (nodeSourcedMeasured v m d b w children).1 = nodeExecListSourced v m d b w children := by
   simp [nodeSourcedMeasured, foldStats_fst _ _ advanceSourcedMeasured_fst,
-    dedupSourcedCounted_fst, nodeExecListSourced]
+    (Round22.dedupSourcedEntries_old _).1, dedupSourcedCounted_fst, nodeExecListSourced]
 
 /-- One event at each actual recursive table-builder entry. -/
 def orbitTableDirectCounted {N : Nat} (R : RootedTree (Fin N)) (H : Fin N → Nat)
