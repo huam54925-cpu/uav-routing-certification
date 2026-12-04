@@ -64,4 +64,38 @@ lake env lean --run verification/CheckTreeBudgetFastWire.lean verification/runs/
 lake env lean --run verification/RunTreeBudgetFastOrbit.lean verification/runs/package-b-fast/instances.tsv five_3_7
 ```
 
-本次实际执行了 Python 三种外部求解路径、仓库 C 的 Python 回放和穷举对照。上述两个 Lean 驱动尚待本地构建和执行。下一轮验收优先完成 A 对正负位串的实际回放及原生 C 同机配对，并增加未参与设计的多分支紧预算、不可行和带符号费用实例，报告求解成功率及分组失败后的回退代价。若失败集中在特定分支，再比较仅对失败分支建模的收益；列生成留待显式行矩阵成为主瓶颈后评估。
+首轮实际执行了 Python 三种外部求解路径、仓库 C 的 Python 回放和穷举对照。当时两个 Lean 驱动尚待本地构建和执行；后续本机验收见下节。仍需增加未参与设计的多分支紧预算、不可行和带符号费用实例，报告求解成功率及分组失败后的回退代价。若失败集中在特定分支，再比较仅对失败分支建模的收益；列生成留待显式行矩阵成为主瓶颈后评估。
+
+## 本机验收（2026-12-04）
+
+本节记录对 PR #27 基线 `04e0702bb0fe777ad851eaf04d155718e7d8baed` 的新执行结果，与上面的 Linux/Python 首轮计时分开。交付 ZIP 的 113 项文件摘要全部匹配；107 个仓库对应文件在统一换行后与该提交相同。重新生成的实例、历史证书和语义反例三个 TSV 与 ZIP 中的对应文件逐字节一致。
+
+环境为 Windows 11（10.0.26200）、Intel Core i7-14650HX（16 核、24 逻辑处理器）、Python 3.13.4、NumPy 2.2.6、SciPy 1.16.3、仓库锁定的 Lean 4.30.0-rc2。mathlib 为 `5450b53e5ddc75d46418fabb605edbf36bd0beb6`，全部九个依赖提交均与 manifest 一致。使用独立工作树，复用本机依赖缓存及源码一致的项目缓存，由 Lake 校验并重建需要更新的模块；这不是无缓存构建。原始输出保留在忽略的 `verification/runs/package-b-local/`，不随报告提交。
+
+### Package A 固定语料实际回放
+
+`python tools/package_b_local.py verify` 成功退出。定向 Lake 构建完成，`lake env lean --run verification/CheckTreeBudgetFastWire.lean` 实际调用原 `TreeBudgetSparseVerifier.verify`，结果如下：
+
+| 语料 | 总数 | 接受 | 拒绝 | 预期是否满足 |
+|---|---:|---:|---:|---|
+| 历史成功证书 | 17 | 17 | 0 | 是 |
+| 在对应证书后附加尾位的损坏对照 | 17 | 0 | 17 | 是 |
+| 编码合法、预算由 7 降至 6 | 1 | 0 | 1 | 是 |
+| 编码合法、证书某行根坐标由 0 改为 1 | 1 | 0 | 1 | 是 |
+
+独立 Python 回读也核对了两份语义反例可以解码但不满足矩阵约束。两套 Python 测试各 4 项通过；求解器测试包含三个入口对 100 个小实例的独立穷举对照。上述 Lean 接受结果是本次实际回放，不是沿用首轮 Python 检查，也不是 TM2 逐步模拟。
+
+### 原生 Package C 冒烟与配对实验：暂未完成
+
+已启动 `python tools/package_b_local.py all --case five_2_5 --case indivisible_no --reps 1`。其中 A 的历史语料与两份语义反例再次得到相同接受／拒绝计数，两套 Python 回归再次通过。原生 `bWireVerify` 已成功链接；C 的 `TreeBudgetOrbitCert` 模块及其本机目标文件已构建成功。
+
+随后按用户要求结束当日工作，在其余原生构建阶段主动中止流程。该中断不是证书被拒绝或求解器返回错误答案。尚未完成 `bOrbitWire` 构建、正负两例原生冒烟，也未开始九例四方法五轮的 180 次配对实验。因此本次没有可报告的原生 C 完成率、计时、新证书 A 回读计数、分组回退代价或新加速比；上面的首轮 Python 计时不可当作这些结果。
+
+本次仅更新验收文档，没有修改 Lean/Python 源码、工具链或依赖锁定。原始记录与已完成的构建产物留在本机，后续可继续运行：
+
+```powershell
+python tools/package_b_local.py all --case five_2_5 --case indivisible_no --reps 1
+python tools/package_b_local.py all --reps 5 --wall 4 --seconds 2
+```
+
+本次成功的独立 A 回放记录为 `verification/runs/package-b-local/20261204-221146-_2qeiq9p/acceptance.json`；主动中断的冒烟流程记录为 `verification/runs/package-b-local/20261204-222245-mi_b0vbg/acceptance.json`。两者均仅在本机保留。报告当前状态为 **A 已验收，原生 C 对照待续**。
