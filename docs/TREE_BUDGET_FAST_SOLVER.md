@@ -37,6 +37,8 @@
 
 ## 复现与本地验收
 
+固定的 17 份成功证书和 17 个损坏对照现可逐字节回放。另有两份语法合法的语义反例。新的 Lake 目标与同机计时入口见[本地 AI 验收任务](PACKAGE_B_LOCAL_ACCEPTANCE.md)。在仓库根目录运行 `python tools/package_b_local.py verify` 可单独完成 Package A 回放，`python tools/package_b_local.py all` 执行原生 C 对照。
+
 在仓库根目录使用 Python 3.10+ 和包含 `scipy.optimize.milp` 的 SciPy。下面生成的位串、逐次计时和汇总位于忽略的运行目录。
 
 ```sh
