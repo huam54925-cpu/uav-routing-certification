@@ -35,7 +35,8 @@ class MilpBudget:
     def run(self, I, weights, ordered, max_vars):
         self.fallback_calls += 1
         if self.remaining <= 0:
-            return dict(status='solver_limit',path='ordered',message='shared MILP budget exhausted')
+            return dict(status='solver_limit',path='ordered' if ordered else 'plain',
+                        message='shared MILP budget exhausted')
         self.started = perf_counter()
         try:
             return fast.solve_milp(I,weights,ordered,self.remaining,max_vars,_budget=self)
@@ -87,12 +88,13 @@ def compact_branch(I, child):
     return RootBranch(I,local,child,vertices,tuple(inverse))
 
 
-def solve_by_root(I, seconds, max_vars):
+def solve_by_root(I, seconds, max_vars, *, ordered=True):
     budget = MilpBudget(seconds)
     records = []
 
     def finish(result):
         return dict(result,root_split=dict(branches=records,milp_models=budget.models,
+            fallback='ordered' if ordered else 'plain',
             milp_calls=sum(e['backend_called'] for e in budget.models),
             fallback_calls=budget.fallback_calls,milp_seconds_remaining=budget.remaining,
             whole_variables=I.m*(I.tree.n-1)))
@@ -105,7 +107,8 @@ def solve_by_root(I, seconds, max_vars):
         branch = compact_branch(I,child)
         local = branch.local
         budget.branch = child
-        r = fast.solve(local,'hybrid-fill-auto',seconds,max_vars,_milp_budget=budget)
+        r = fast.solve(local,'hybrid-fill-auto',seconds,max_vars,
+                       _milp_budget=budget,_fallback_ordered=ordered)
         record = dict(root_child=child,new_to_old=branch.new_to_old,old_to_new=branch.old_to_new,
                       routes=local.m,variables=local.m*(local.tree.n-1),status=r['status'],path=r['path'])
         if 'fill_attempts' in r:

@@ -218,12 +218,17 @@ def solve_milp(I, weights, ordered, seconds, max_vars, *, _budget=None):
 
 
 def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, max_fill_attempts=1,
-          fill_leaves=None, branch_fill_precheck=False, branch_fill_reuse=False, _milp_budget=None):
+          fill_leaves=None, branch_fill_precheck=False, branch_fill_reuse=False,
+          root_fallback="ordered", _milp_budget=None, _fallback_ordered=True):
     if method not in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-fill-branches",
                       "hybrid-root", "hybrid-plain", "ordered", "plain", "c-replay"):
         raise ValueError("unknown method")
     if not math.isfinite(seconds) or seconds <= 0 or max_vars < 1:
         raise ValueError("invalid MILP limits")
+    if root_fallback not in ("ordered", "plain"):
+        raise ValueError("root_fallback must be ordered or plain")
+    if root_fallback != "ordered" and method != "hybrid-root":
+        raise ValueError("root_fallback=plain requires hybrid-root")
     if type(max_fill_attempts) is not int or max_fill_attempts not in (1, 2):
         raise ValueError("max_fill_attempts must be 1 or 2")
     if method != "hybrid-fill-auto" and max_fill_attempts != 1:
@@ -248,12 +253,12 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
         raise ValueError("fill_leaves requires hybrid-fill-branches")
     if method == "hybrid-root":
         from tree_budget_root import solve_by_root
-        return solve_by_root(I, seconds, max_vars)
+        return solve_by_root(I, seconds, max_vars, ordered=root_fallback == "ordered")
 
     def fallback(weights, ordered):
         if _milp_budget is None:
             return solve_milp(I, weights, ordered, seconds, max_vars)
-        return _milp_budget.run(I, weights, ordered, max_vars)
+        return _milp_budget.run(I, weights, _fallback_ordered, max_vars)
 
     if method == "c-replay":
         cert, _ = orbit.solve_orbit_cert(I.tree, I.H, I.s, I.m, I.T)
@@ -329,6 +334,8 @@ def main():
                                         "hybrid-root", "ordered", "plain", "c-replay"], default="hybrid")
     ap.add_argument("--seconds", type=float, default=5.)
     ap.add_argument("--max-vars", type=int, default=200_000)
+    ap.add_argument("--root-fallback", choices=("ordered", "plain"), default="ordered",
+                    help="final local MILP for hybrid-root (default: ordered)")
     ap.add_argument("--fill-leaf", type=int, help="explicit leaf for hybrid-fill")
     ap.add_argument("--fill-leaves", type=int, nargs=2, help="ordered leaf pair for hybrid-fill-branches")
     ap.add_argument("--branch-fill-precheck", action="store_true",
@@ -341,7 +348,8 @@ def main():
     instance = Instance.read(json.loads(args.instance.read_text(encoding="utf-8")))
     print(json.dumps(solve(instance, args.method, args.seconds, args.max_vars, fill_leaf=args.fill_leaf,
                            max_fill_attempts=args.max_fill_attempts, fill_leaves=args.fill_leaves,
-                           branch_fill_precheck=args.branch_fill_precheck, branch_fill_reuse=args.branch_fill_reuse)))
+                           branch_fill_precheck=args.branch_fill_precheck, branch_fill_reuse=args.branch_fill_reuse,
+                           root_fallback=args.root_fallback)))
 
 
 if __name__ == "__main__":
