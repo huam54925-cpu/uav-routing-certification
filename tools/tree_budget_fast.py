@@ -128,7 +128,7 @@ def sibling_leaf_order(I, weights):
     return tuple(order)
 
 
-def solve_milp(I, weights, ordered, seconds, max_vars):
+def solve_milp(I, weights, ordered, seconds, max_vars, *, _budget=None):
     mode = "ordered" if ordered else "plain"
     vertices = I.order[1:]
     d = len(vertices)
@@ -193,6 +193,10 @@ def solve_milp(I, weights, ordered, seconds, max_vars):
             first = stop
 
     matrix = coo_matrix((data, (rows, cols)), shape=(len(lower), count)).tocsc()
+    if _budget is not None:
+        seconds = _budget.model_allowance(matrix.shape, len(lo))
+        if seconds <= 0:
+            return {"status": "solver_limit", "path": mode, "message": "shared MILP budget exhausted"}
     result = milp(np.zeros(count), integrality=np.ones(count), bounds=Bounds(lo, hi),
                   constraints=LinearConstraint(matrix, lower, upper),
                   options={"time_limit": seconds})
@@ -214,9 +218,9 @@ def solve_milp(I, weights, ordered, seconds, max_vars):
 
 
 def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, max_fill_attempts=1,
-          fill_leaves=None, branch_fill_precheck=False, branch_fill_reuse=False):
+          fill_leaves=None, branch_fill_precheck=False, branch_fill_reuse=False, _milp_budget=None):
     if method not in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-fill-branches",
-                      "hybrid-plain", "ordered", "plain", "c-replay"):
+                      "hybrid-root", "hybrid-plain", "ordered", "plain", "c-replay"):
         raise ValueError("unknown method")
     if not math.isfinite(seconds) or seconds <= 0 or max_vars < 1:
         raise ValueError("invalid MILP limits")
@@ -242,6 +246,15 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
         fill_leaves = validate_pair(I, fill_leaves)
     elif fill_leaves is not None:
         raise ValueError("fill_leaves requires hybrid-fill-branches")
+    if method == "hybrid-root":
+        from tree_budget_root import solve_by_root
+        return solve_by_root(I, seconds, max_vars)
+
+    def fallback(weights, ordered):
+        if _milp_budget is None:
+            return solve_milp(I, weights, ordered, seconds, max_vars)
+        return _milp_budget.run(I, weights, ordered, max_vars)
+
     if method == "c-replay":
         cert, _ = orbit.solve_orbit_cert(I.tree, I.H, I.s, I.m, I.T)
         if cert is None:
@@ -280,7 +293,7 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
                                            reuse_capacities=branch_fill_reuse)
             if cert is not None:
                 return dict(export(I, cert, "branch_fill"), branch_fill=details)
-            return dict(solve_milp(I, weights, True, seconds, max_vars), branch_fill=details)
+            return dict(fallback(weights, True), branch_fill=details)
         if method in ("hybrid-fill", "hybrid-fill-auto"):
             if method == "hybrid-fill-auto":
                 from tree_budget_leaf_fill import select_fill_leaf, select_fill_leaves, try_leaf_fill
@@ -298,22 +311,22 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
                     details = dict(attempt, attempts=len(history))
                     if cert is not None:
                         return dict(export(I, cert, "leaf_fill"), leaf_fill=details, fill_attempts=history)
-                return dict(solve_milp(I, weights, True, seconds, max_vars),
+                return dict(fallback(weights, True),
                             leaf_fill=details, fill_attempts=history)
             cert, details = try_leaf_fill(I, fill_leaf)
             if cert is not None:
                 return dict(export(I, cert, "leaf_fill"), leaf_fill=details)
             # A failed fixed grouping says nothing about global feasibility.
-            return dict(solve_milp(I, weights, True, seconds, max_vars), leaf_fill=details)
+            return dict(fallback(weights, True), leaf_fill=details)
     # Retry never changes the instance or column order passed to MILP.
-    return solve_milp(I, weights, method not in ("plain", "hybrid-plain"), seconds, max_vars)
+    return fallback(weights, method not in ("plain", "hybrid-plain"))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("instance", type=Path)
     ap.add_argument("--method", choices=["hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-fill-branches", "hybrid-plain",
-                                        "ordered", "plain", "c-replay"], default="hybrid")
+                                        "hybrid-root", "ordered", "plain", "c-replay"], default="hybrid")
     ap.add_argument("--seconds", type=float, default=5.)
     ap.add_argument("--max-vars", type=int, default=200_000)
     ap.add_argument("--fill-leaf", type=int, help="explicit leaf for hybrid-fill")
