@@ -1,0 +1,30 @@
+{
+  "small_pairs": [
+    {
+      "name": "signed_two_branches", "root": 2, "m": 2,
+      "parents": [2, 0, 2, 2, 3], "H": [1, 2, 0, 1, 1],
+      "s": ["1/2", -2, 0, -1, 0], "optimum": -2, "below": "-5/2"
+    },
+    {
+      "name": "even_items", "root": 0, "m": 2,
+      "parents": [0, 0, 1, 1, 1], "H": [0, 2, 1, 1, 1],
+      "s": [0, 0, 2, 4, 4], "optimum": 6, "below": 5
+    },
+    {
+      "name": "signed_descendant", "root": 0, "m": 2,
+      "parents": [0, 0, 1, 1, 2], "H": [0, 2, 1, 1, 1],
+      "s": [0, 0, 3, 3, -5], "optimum": 3, "below": 2
+    },
+    {
+      "name": "branch_imbalance", "root": 0, "m": 3,
+      "parents": [0, 0, 0, 1, 2], "H": [0, 2, 1, 2, 1],
+      "s": [0, 1, -2, 1, -1], "optimum": 3, "below": 2
+    }
+  ],
+  "scale_family": {
+    "name": "scaled_two_branches", "root": 0, "m": 3,
+    "parents": [0, 0, 0, 1, 1, 1], "H": [0, 2, 1, 1, 1, 1],
+    "s": [0, 1, 4, 0, 1, 2], "optimum": 4, "factors": [1, 2, 8, 32],
+    "base_rows": [[0, 1, 0, 1, 1, 0], [0, 1, 0, 0, 0, 1], [0, 0, 1, 0, 0, 0]]
+  }
+}
