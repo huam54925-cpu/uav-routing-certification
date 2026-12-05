@@ -19,7 +19,10 @@ import statistics
 import sys
 from time import perf_counter_ns
 
-from package_b_local import ROOT, check_with_a, digest, materialize, reference, replay_fixed, save_json, tsv
+from package_b_local import (
+    HOLDOUT_HASH, INSTANCE_HASH, ROOT, check_with_a, digest, materialize,
+    reference, replay_fixed, save_json, tsv,
+)
 from check_tree_budget_paired_parser import instance as encode_instance
 
 METHODS = ("hybrid", "plain", "ordered", "native-c")
@@ -191,7 +194,7 @@ async def compare(args):
     import numpy
     import scipy
     out = args.output
-    cases = materialize(out)
+    cases = materialize(out, args.suite)
     if args.cases:
         known = {r["name"] for r in cases}
         if not set(args.cases) <= known:
@@ -249,7 +252,9 @@ async def compare(args):
         result = "failed"
     elif native_decided == 0:
         result = "native_comparison_incomplete"
-    summary = dict(result=result, trials=len(records), native_decisions=native_decided,
+    pool_hash = HOLDOUT_HASH if args.suite == "holdout" else INSTANCE_HASH
+    summary = dict(result=result, suite=args.suite, pool_sha256=pool_hash,
+                   trials=len(records), native_decisions=native_decided,
                    numpy=numpy.__version__, scipy=scipy.__version__, repetitions=args.reps,
                    warmup_seconds=60, warmup_highs_seconds=5, warmup_max_vars=200_000,
                    wall_seconds=args.wall, highs_seconds=args.seconds, max_vars=args.max_vars,
@@ -257,14 +262,18 @@ async def compare(args):
                    executable_sha256={p.name: file_hash(p) for p in (verifier, orbit)},
                    frozen_package_a=frozen_a, fresh_distinct=len(distinct), fresh_package_a=fresh_a,
                    errors=len(errors), cases=aggregate(cases, records, args.reps, a_ok))
-    save_json(out / "paired.json", summary)
     render(summary, out)
+    if args.suite == "holdout":
+        from package_b_holdout import append_report
+        append_report(out, cases, records, summary, METHODS)
+    save_json(out / "paired.json", summary)
     return 0 if result.startswith("complete") else 1
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("output", type=Path, nargs="?")
+    ap.add_argument("--suite", choices=["frozen", "holdout"], default="frozen")
     ap.add_argument("--worker", choices=METHODS[:3])
     ap.add_argument("--case", dest="cases", action="append")
     ap.add_argument("--seconds", type=float, default=2.0)

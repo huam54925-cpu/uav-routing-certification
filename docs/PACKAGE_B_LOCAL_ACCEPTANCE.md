@@ -70,3 +70,23 @@ git ls-remote origin refs/heads/research/package-b-fast-witness-20261204
 ```
 
 目标仓库为 `huam54925-cpu/uav-routing-certification`。正常推送会更新现有草案 PR #27。若远端已有新提交，先取回并对齐再做普通推送。若本地 GitHub 权限仍阻塞，保留本地提交，交回 SHA、错误和 `git format-patch -1 HEAD --stdout` 产生的补丁。此轮的验收与上传都可以在 PR 分支完成。
+
+## 九例验收后的留出实验
+
+九例的原生对照已在 `52e8f22` 交付。本轮使用同一版本的四种求解方法，另取 12 个在计时前指定的合成输入。运行时记录的 5 次重复用于同机配对，样本量按不同输入另计。[九例报告](TREE_BUDGET_FAST_SOLVER.md) · [留出实例与构造见证](../verification/fixtures/package_b_holdout_v1.json)
+
+| 输入 | 可行性标签的来源 |
+|---|---|
+| 4 棵小树，各取紧预算和一个更低的预算 | 用独立的有标签矩阵穷举核对 4 个最优峰值，依次为 −2、6、3、3。实例包含非零编号的根、带符号分数、不可分费用、负费用后代及根分支负载失衡。 |
+| 同一棵两分支树，路线数 3、6、24、96 | 同比放大列需求与 3 种基础行的重数。每行费用 4，所有路线总费用为 $4m$，所以每个规模的最优预算都是 4。 |
+
+由一名本地代理在 PR #27 的缓存工作树中运行。第一条命令核对标签、与原九例的互异性及 `holdout-instances.tsv` 的 SHA-256。其值为 `6152f4e2d9be5509e398be2a440f564ed4316b1df03801168a2441357ad194a3`。第二条按原生协议启动 12 × 4 × 5 次目标查询。
+
+```powershell
+python tools/package_b_local.py check --suite holdout
+if ($LASTEXITCODE -ne 0) { throw 'Holdout check failed' }
+python tools/package_b_local.py all --suite holdout --reps 5 --wall 4 --seconds 2 --max-vars 200000
+if ($LASTEXITCODE -ne 0) { throw 'Read the failed step in acceptance.json' }
+```
+
+核对 240 个不同的实例、方法和轮次组合。原生 A 逐对回读本轮去重的成功证书。使用 `paired.json`、`LOCAL_RESULTS.md` 和本轮逐试次记录，报告各方法完成率、普通 MILP 无解与限时的次数、分组命中率的两个分母以及实际回退的同轮墙钟差。将参数、真实结果与限制整理到研究文档，来源为本机运行目录。每个规模点的倍数取同轮比值的中位数，只在双方全部完成时统计。观察交叉只比较同一规模族中相邻且完整的两个点。若受限或同侧，分别记作证据不足或该区间未观察到换序。

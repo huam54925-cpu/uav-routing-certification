@@ -10,10 +10,21 @@ import unittest
 
 import bench_package_b_native as bench
 from check_tree_budget_paired_parser import certificate, instance
-from package_b_local import INSTANCE_HASH, WIRE_HASH, digest, materialize
+from package_b_local import HOLDOUT_HASH, INSTANCE_HASH, WIRE_HASH, digest, materialize
 
 
 class LocalAcceptanceTests(unittest.TestCase):
+    def test_heldout_labels_and_historical_controls(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            cases = materialize(out, "holdout")
+            self.assertEqual((len(cases), sum(c["expected"] for c in cases)), (12, 8))
+            self.assertEqual([c["m"] for c in cases if "m" in c], [3, 6, 24, 96])
+            self.assertNotIn(bench.WARM, {c["x"] for c in cases})
+            for filename, expected in (("holdout-instances.tsv", HOLDOUT_HASH),
+                                       ("instances.tsv", INSTANCE_HASH), ("verify.tsv", WIRE_HASH)):
+                self.assertEqual(digest((out / filename).read_bytes()), expected)
+
     def test_fixed_bytes_and_semantic_controls(self):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d)

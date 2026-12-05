@@ -21,6 +21,7 @@ DEFAULT_OUTPUT = VERIFY / "runs/package-b-local"
 BASELINE = "adbdf593341e388b25268ea391bc4e33806ad37b"
 INSTANCE_HASH = "1cf8a8aac6b4a2237c3a2a1be58a4bccbe38069e42aca43553ec6cfdb07d2438"
 WIRE_HASH = "69afdc314ffecd2b3f72500c390eae71087629543033cc8b647befbe91a4d65d"
+HOLDOUT_HASH = "6152f4e2d9be5509e398be2a440f564ed4316b1df03801168a2441357ad194a3"
 
 sys.path.insert(0, str(VERIFY))
 import check_fee_tail as reference
@@ -41,8 +42,8 @@ def tsv(rows):
     return "".join("\t".join(map(str, fields)) + "\n" for fields in rows).encode("ascii")
 
 
-def materialize(out):
-    """Restore the exact Round 1 corpus, independent of the installed MILP solver."""
+def materialize(out, suite="frozen"):
+    """Restore the original A controls and the selected benchmark inputs."""
     data = json.loads(FIXTURE.read_text(encoding="ascii"))
     cases = data["instances"]
     wires = {r["name"]: r["x"] for r in cases}
@@ -81,6 +82,15 @@ def materialize(out):
         if decoded is None or reference.verifies(item, decoded):
             raise ValueError("semantic control should parse and fail a matrix check")
     (out / "semantic-controls.tsv").write_bytes(tsv(controls))
+    if suite == "holdout":
+        from package_b_holdout import heldout_cases
+        cases = heldout_cases(cases)
+        targets = tsv((c["name"], c["expected"], c["x"]) for c in cases)
+        if digest(targets) != HOLDOUT_HASH:
+            raise ValueError("held-out inputs or decision labels differ from version 1")
+        (out / "holdout-instances.tsv").write_bytes(targets)
+    elif suite != "frozen":
+        raise ValueError(f"unknown suite: {suite}")
     return cases
 
 
@@ -132,6 +142,7 @@ def executable(name):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("stage", choices=["check", "verify", "all"])
+    ap.add_argument("--suite", choices=["frozen", "holdout"], default="frozen")
     ap.add_argument("--case", action="append", dest="cases", help="case name; repeat to select several")
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--wall", type=float, default=4.0, help="wall seconds per measured query")
@@ -147,7 +158,7 @@ def main():
     base.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=base))
     print(f"Local records: {out}", flush=True)
-    report = dict(stage=args.stage, started_utc=datetime.now(timezone.utc).isoformat(),
+    report = dict(stage=args.stage, suite=args.suite, started_utc=datetime.now(timezone.utc).isoformat(),
                   python=sys.version, platform=platform.platform(), host_cpu=platform.processor(),
                   source_revision=revision(), corpus_baseline=BASELINE, result="running")
     if not report["host_cpu"] and Path("/proc/cpuinfo").is_file():
@@ -160,16 +171,20 @@ def main():
     save_json(out / "acceptance.json", report)
     step = "fixed_corpus"
     try:
-        cases = materialize(out)
+        cases = materialize(out, args.suite)
         if args.cases:
             known = {c["name"] for c in cases}
             if not set(args.cases) <= known:
                 raise ValueError(f"unknown case; available cases are {', '.join(sorted(known))}")
-        report["python_reference"] = {"instances": len(cases), "accepted": 17, "rejected": 17,
+        report["python_reference"] = {"instances": 9, "accepted": 17, "rejected": 17,
                                       "extra_semantic_rejections": 2, "instances_sha256": INSTANCE_HASH,
                                       "verify_sha256": WIRE_HASH}
         print("Python reference: 9 instances, 17 accepted, 17 rejected; both SHA-256 digests match.",
               flush=True)
+        if args.suite == "holdout":
+            report["holdout"] = dict(instances=len(cases), instances_sha256=HOLDOUT_HASH,
+                                     selected=[c["name"] for c in cases if not args.cases or c["name"] in args.cases])
+            print(f"Held-out pool: {len(cases)} labeled instances; SHA-256 {HOLDOUT_HASH}", flush=True)
         if args.stage == "check":
             report["result"] = "python_check_complete"
             return 0
@@ -196,7 +211,7 @@ def main():
         run_cmd([lake, "build", "bWireVerify", "bOrbitWire"])
         step = "paired_comparison"
         cmd = [lake, "env", sys.executable, "tools/bench_package_b_native.py",
-               str(out), "--reps", str(args.reps), "--wall", str(args.wall),
+               str(out), "--suite", args.suite, "--reps", str(args.reps), "--wall", str(args.wall),
                "--seconds", str(args.seconds), "--max-vars", str(args.max_vars)]
         for name in dict.fromkeys(args.cases or []):
             cmd.extend(["--case", name])
