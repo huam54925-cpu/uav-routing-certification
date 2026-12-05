@@ -33,7 +33,7 @@ WARM = encode_instance(2, 0, [0, 0, 1, 1, 1], [0, 2, 1, 1, 1], [0, 0, 2, 2, 4],
                        [1] * 5, 4, 1)
 
 
-def python_worker(method, seconds, max_vars):
+def python_worker(method, seconds, max_vars, warm=WARM):
     from tree_budget_fast import Instance, solve
     for i, line in enumerate(sys.stdin):
         x = line.rstrip("\r\n")
@@ -43,7 +43,7 @@ def python_worker(method, seconds, max_vars):
         data = dict(root=raw.r, parents=raw.ps, H=raw.hs, m=raw.m,
                     s=[str(Fraction(a, b)) for a, b in zip(raw.f.nums, raw.f.dens)],
                     T=str(Fraction(raw.f.b, raw.f.q)))
-        warmup = i == 0 and x == WARM
+        warmup = i == 0 and x == warm
         result = solve(Instance.read(data), method, 5.0 if warmup else seconds,
                        200_000 if warmup else max_vars)
         y = result.get("y", "-")
@@ -86,7 +86,7 @@ def valid_witness(x, y):
     return item is not None and reference.verifies(item, reference.read_cert(y, len(item.ps)))
 
 
-async def trial(command, x, wall, log_path, env):
+async def trial(command, x, wall, log_path, env, *, warm=WARM, expected_warm_path=None):
     """Measure from sending the target bits through receiving the complete reply line."""
     with log_path.open("wb") as err:
         proc = await asyncio.create_subprocess_exec(*command, cwd=ROOT, env=env,
@@ -96,9 +96,11 @@ async def trial(command, x, wall, log_path, env):
         phase = "warmup"
         record, y = {}, "-"
         try:
-            warm_result, warm_y = await exchange(proc, WARM, 60)
-            if warm_result["status"] != "feasible" or not valid_witness(WARM, warm_y):
+            warm_result, warm_y = await exchange(proc, warm, 60)
+            if warm_result["status"] != "feasible" or not valid_witness(warm, warm_y):
                 raise ValueError("warm-up did not return a valid witness")
+            if expected_warm_path is not None and warm_result["path"] != expected_warm_path:
+                raise ValueError(f"warm-up did not exercise {expected_warm_path}")
             phase = "query"
             record, y = await exchange(proc, x, wall)
         except asyncio.TimeoutError:
@@ -124,6 +126,8 @@ async def trial(command, x, wall, log_path, env):
                 await proc.communicate()
                 record, y = {"status": "shutdown_timeout"}, "-"
         record.update(phase=phase, exit_code=proc.returncode)
+        if expected_warm_path is not None and phase == "query":
+            record.update(warmup_path=warm_result["path"], warmup_y=warm_y)
     if proc.returncode and record["status"] not in ("wall_limit", "warmup_timeout"):
         with log_path.open("rb") as log:
             log.seek(max(0, log_path.stat().st_size - 2000))

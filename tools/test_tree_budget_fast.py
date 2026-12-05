@@ -29,7 +29,7 @@ class FastSolverTests(unittest.TestCase):
                                    s=[str(Fraction(rng.randrange(-3, 4), 3)) for _ in H],
                                    T=str(Fraction(rng.randrange(-3, 5), 2))))
             expected = orbit.oracle_region(I.tree, I.H, I.s, m).holds(I.T)
-            for method in ("hybrid", "plain", "ordered"):
+            for method in ("hybrid", "hybrid-retry", "hybrid-plain", "plain", "ordered"):
                 with self.subTest(case=i, method=method):
                     status = solve(I, method)["status"]
                     self.assertIn(status, ("feasible", "infeasible_exact", "solver_infeasible"))

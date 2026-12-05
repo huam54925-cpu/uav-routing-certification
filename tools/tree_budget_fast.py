@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
 from fractions import Fraction
 import json
 import math
@@ -111,6 +111,23 @@ def balanced_groups(I, weights):
     return [(tuple(row), k) for k, row, _ in groups]
 
 
+def sibling_leaf_order(I, weights):
+    """Stably reorder eligible sibling leaf slots, leaving all other slots fixed."""
+    parents = {I.tree.parent[v] for v in I.order[1:]}
+    slots = defaultdict(list)
+    for i, v in enumerate(I.order[1:], 1):
+        parent = I.tree.parent[v]
+        if (parent != I.tree.root and v not in parents
+                and I.H[v] > 0 and weights[v] >= 0):
+            slots[parent].append(i)
+    order = list(I.order)
+    for positions in slots.values():
+        nodes = sorted((I.order[i] for i in positions), key=lambda v: -weights[v])
+        for i, v in zip(positions, nodes):
+            order[i] = v
+    return tuple(order)
+
+
 def solve_milp(I, weights, ordered, seconds, max_vars):
     mode = "ordered" if ordered else "plain"
     vertices = I.order[1:]
@@ -197,7 +214,7 @@ def solve_milp(I, weights, ordered, seconds, max_vars):
 
 
 def solve(I, method="hybrid", seconds=5.0, max_vars=200_000):
-    if method not in ("hybrid", "ordered", "plain", "c-replay"):
+    if method not in ("hybrid", "hybrid-retry", "hybrid-plain", "ordered", "plain", "c-replay"):
         raise ValueError("unknown method")
     if not math.isfinite(seconds) or seconds <= 0 or max_vars < 1:
         raise ValueError("invalid MILP limits")
@@ -214,7 +231,7 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000):
             return {"status": "infeasible_exact", "path": "empty_fleet"}
         return export(I, [], "empty_fleet")
     weights = [I.tree.linear_weight(I.s, v) for v in range(I.tree.n)]
-    if method == "hybrid":
+    if method in ("hybrid", "hybrid-retry", "hybrid-plain"):
         # Every route stays in its unique root branch. Its total fee is fixed by H.
         totals = [w*h for w, h in zip(weights, I.H)]
         for v in reversed(I.order[1:]):
@@ -228,13 +245,21 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000):
         cert = balanced_groups(I, weights)
         if cert is not None:
             return export(I, cert, "groups")
-    return solve_milp(I, weights, method != "plain", seconds, max_vars)
+        if method == "hybrid-retry":
+            order = sibling_leaf_order(I, weights)
+            if order != I.order:
+                cert = balanced_groups(replace(I, order=order), weights)
+                if cert is not None:
+                    return export(I, cert, "groups_retry")
+    # Retry never changes the instance or column order passed to MILP.
+    return solve_milp(I, weights, method not in ("plain", "hybrid-plain"), seconds, max_vars)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("instance", type=Path)
-    ap.add_argument("--method", choices=["hybrid", "ordered", "plain", "c-replay"], default="hybrid")
+    ap.add_argument("--method", choices=["hybrid", "hybrid-retry", "hybrid-plain",
+                                        "ordered", "plain", "c-replay"], default="hybrid")
     ap.add_argument("--seconds", type=float, default=5.)
     ap.add_argument("--max-vars", type=int, default=200_000)
     args = ap.parse_args()
