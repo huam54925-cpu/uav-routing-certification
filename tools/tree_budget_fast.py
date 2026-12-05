@@ -214,7 +214,7 @@ def solve_milp(I, weights, ordered, seconds, max_vars):
 
 
 def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None):
-    if method not in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-plain", "ordered", "plain", "c-replay"):
+    if method not in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-plain", "ordered", "plain", "c-replay"):
         raise ValueError("unknown method")
     if not math.isfinite(seconds) or seconds <= 0 or max_vars < 1:
         raise ValueError("invalid MILP limits")
@@ -236,7 +236,7 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None):
             return {"status": "infeasible_exact", "path": "empty_fleet"}
         return export(I, [], "empty_fleet")
     weights = [I.tree.linear_weight(I.s, v) for v in range(I.tree.n)]
-    if method in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-plain"):
+    if method in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-plain"):
         # Every route stays in its unique root branch. Its total fee is fixed by H.
         totals = [w*h for w, h in zip(weights, I.H)]
         for v in reversed(I.order[1:]):
@@ -250,14 +250,24 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None):
         cert = balanced_groups(I, weights)
         if cert is not None:
             return export(I, cert, "groups")
-        if method in ("hybrid-retry", "hybrid-fill"):
+        if method in ("hybrid-retry", "hybrid-fill", "hybrid-fill-auto"):
             order = sibling_leaf_order(I, weights)
             if order != I.order:
                 cert = balanced_groups(replace(I, order=order), weights)
                 if cert is not None:
                     return export(I, cert, "groups_retry")
-        if method == "hybrid-fill":
-            cert, details = try_leaf_fill(I, fill_leaf)
+        if method in ("hybrid-fill", "hybrid-fill-auto"):
+            if method == "hybrid-fill-auto":
+                from tree_budget_leaf_fill import select_fill_leaf, try_leaf_fill
+                selected = select_fill_leaf(I, weights)
+                if selected is None:
+                    return dict(solve_milp(I, weights, True, seconds, max_vars),
+                                leaf_fill=dict(leaf=None,reason="no_candidate",attempts=0))
+            else:
+                selected = fill_leaf
+            cert, details = try_leaf_fill(I, selected)
+            if method == "hybrid-fill-auto":
+                details = dict(details, attempts=1)
             if cert is not None:
                 return dict(export(I, cert, "leaf_fill"), leaf_fill=details)
             # A failed fixed grouping says nothing about global feasibility.
@@ -269,7 +279,7 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("instance", type=Path)
-    ap.add_argument("--method", choices=["hybrid", "hybrid-retry", "hybrid-fill", "hybrid-plain",
+    ap.add_argument("--method", choices=["hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-plain",
                                         "ordered", "plain", "c-replay"], default="hybrid")
     ap.add_argument("--seconds", type=float, default=5.)
     ap.add_argument("--max-vars", type=int, default=200_000)

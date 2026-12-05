@@ -5,6 +5,16 @@ from tree_budget_fast import balanced_groups, natural
 from tree_budget_leaf_merge import checked_patterns
 
 
+def select_fill_leaf(I, weights=None):
+    """One experimental candidate: demand descending, exact fee then vertex ascending."""
+    if weights is None:
+        weights = [I.tree.linear_weight(I.s,v) for v in range(I.tree.n)]
+    parents = {I.tree.parent[v] for v in I.order[1:]}
+    candidates = (v for v in I.order[1:] if v not in parents
+                  and I.tree.parent[v] != I.tree.root and I.H[v] > 0 and weights[v] > 0)
+    return min(candidates, key=lambda v: (-I.H[v],weights[v],v), default=None)
+
+
 def validate_leaf(I, leaf):
     if (not natural(leaf) or leaf >= I.tree.n or leaf == I.tree.root
             or I.tree.parent[leaf] == I.tree.root or I.tree.children(leaf)):
