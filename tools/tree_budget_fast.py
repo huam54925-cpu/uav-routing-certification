@@ -214,7 +214,7 @@ def solve_milp(I, weights, ordered, seconds, max_vars):
 
 
 def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, max_fill_attempts=1,
-          fill_leaves=None):
+          fill_leaves=None, branch_fill_precheck=False):
     if method not in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-fill-branches",
                       "hybrid-plain", "ordered", "plain", "c-replay"):
         raise ValueError("unknown method")
@@ -224,6 +224,10 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
         raise ValueError("max_fill_attempts must be 1 or 2")
     if method != "hybrid-fill-auto" and max_fill_attempts != 1:
         raise ValueError("max_fill_attempts=2 requires hybrid-fill-auto")
+    if type(branch_fill_precheck) is not bool:
+        raise ValueError("branch_fill_precheck must be a boolean")
+    if branch_fill_precheck and method != "hybrid-fill-branches":
+        raise ValueError("branch_fill_precheck requires hybrid-fill-branches")
     if method == "hybrid-fill":
         from tree_budget_leaf_fill import try_leaf_fill, validate_leaf
         validate_leaf(I, fill_leaf)
@@ -268,7 +272,7 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
                 if cert is not None:
                     return export(I, cert, "groups_retry")
         if method == "hybrid-fill-branches":
-            cert, details = try_branch_fill(I, fill_leaves)
+            cert, details = try_branch_fill(I, fill_leaves, precheck=branch_fill_precheck)
             if cert is not None:
                 return dict(export(I, cert, "branch_fill"), branch_fill=details)
             return dict(solve_milp(I, weights, True, seconds, max_vars), branch_fill=details)
@@ -309,12 +313,15 @@ def main():
     ap.add_argument("--max-vars", type=int, default=200_000)
     ap.add_argument("--fill-leaf", type=int, help="explicit leaf for hybrid-fill")
     ap.add_argument("--fill-leaves", type=int, nargs=2, help="ordered leaf pair for hybrid-fill-branches")
+    ap.add_argument("--branch-fill-precheck", action="store_true",
+                    help="check both branch-fill capacities before constructing completion patterns")
     ap.add_argument("--max-fill-attempts", type=int, choices=(1, 2), default=1,
                     help="candidate limit for hybrid-fill-auto (default: 1)")
     args = ap.parse_args()
     instance = Instance.read(json.loads(args.instance.read_text(encoding="utf-8")))
     print(json.dumps(solve(instance, args.method, args.seconds, args.max_vars, fill_leaf=args.fill_leaf,
-                           max_fill_attempts=args.max_fill_attempts, fill_leaves=args.fill_leaves)))
+                           max_fill_attempts=args.max_fill_attempts, fill_leaves=args.fill_leaves,
+                           branch_fill_precheck=args.branch_fill_precheck)))
 
 
 if __name__ == "__main__":

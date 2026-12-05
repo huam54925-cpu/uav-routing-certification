@@ -27,7 +27,7 @@ def validate_pair(I, leaves):
     return leaves
 
 
-def complete_branch_leaves(I, leaves, patterns):
+def complete_branch_leaves(I, leaves, patterns, *, precheck=False):
     """Complete a fixed certificate with both demands removed, in the given order.
 
     Failure applies only to this fixed grouping, never to global feasibility.
@@ -42,17 +42,41 @@ def complete_branch_leaves(I, leaves, patterns):
     patterns = checked_patterns(reduced, patterns)
     base_count = len(patterns)
     details['base_patterns'] = base_count
+    if precheck:
+        # The base has both leaf columns zero. Disjoint branches use disjoint rows,
+        # so both capacities can be checked before constructing any completion rows.
+        costs = [I.tree.row_cost(I.s,row) for row,count in patterns]
+        checks = []
+        for leaf in (x,y):
+            weight = validate_leaf(I,leaf)
+            parent = I.tree.parent[leaf]
+            capacity = sum(count*((I.T-cost)//weight) for (row,count),cost in zip(patterns,costs)
+                           if row[parent])
+            checks.append(dict(leaf=leaf,demand=I.H[leaf],capacity=capacity,
+                               reason='capacity_ok' if capacity >= I.H[leaf] else 'capacity_shortfall'))
+        shortfalls = [c['leaf'] for c in checks if c['capacity'] < c['demand']]
+        details.update(capacity_precheck=checks,shortfall_leaves=shortfalls,
+                       construction_calls=0,pattern_splits=0)
+        if shortfalls:
+            return None, dict(details,reason='capacity_shortfall')
     for target, leaf in ((intermediate,x),(I,y)):
+        if precheck:
+            details['construction_calls'] += 1
+            before = len(patterns)
         patterns, step = complete_leaf(target, leaf, patterns)
         details['steps'].append(step)
         if patterns is None:
             return None, dict(details, reason=step['reason'])
+        if precheck:
+            # Input rows are distinct and have this leaf column zero; completing that
+            # column cannot merge distinct rows. The increase counts actual splits.
+            details['pattern_splits'] += len(patterns)-before
     if len(patterns) > base_count + 2:
         raise AssertionError('two fills exceeded r+2 sparse pattern bound')
     return patterns, dict(details, reason='filled', result_patterns=len(patterns))
 
 
-def try_branch_fill(I, leaves):
+def try_branch_fill(I, leaves, *, precheck=False):
     x, y = validate_pair(I, leaves)
     branches = [root_branch(I,x),root_branch(I,y)]
     details = dict(leaves=[x,y],branches=branches,steps=[])
@@ -63,4 +87,4 @@ def try_branch_fill(I, leaves):
     patterns = balanced_groups(reduced, weights)
     if patterns is None:
         return None, dict(details, reason='reduced_grouping_failed')
-    return complete_branch_leaves(I,(x,y),patterns)
+    return complete_branch_leaves(I,(x,y),patterns,precheck=precheck)
