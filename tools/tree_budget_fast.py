@@ -213,8 +213,10 @@ def solve_milp(I, weights, ordered, seconds, max_vars):
     return {"status": status, "path": mode, "message": result.message}
 
 
-def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, max_fill_attempts=1):
-    if method not in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-plain", "ordered", "plain", "c-replay"):
+def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, max_fill_attempts=1,
+          fill_leaves=None):
+    if method not in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-fill-branches",
+                      "hybrid-plain", "ordered", "plain", "c-replay"):
         raise ValueError("unknown method")
     if not math.isfinite(seconds) or seconds <= 0 or max_vars < 1:
         raise ValueError("invalid MILP limits")
@@ -227,6 +229,11 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
         validate_leaf(I, fill_leaf)
     elif fill_leaf is not None:
         raise ValueError("fill_leaf requires hybrid-fill")
+    if method == "hybrid-fill-branches":
+        from tree_budget_branch_fill import try_branch_fill, validate_pair
+        fill_leaves = validate_pair(I, fill_leaves)
+    elif fill_leaves is not None:
+        raise ValueError("fill_leaves requires hybrid-fill-branches")
     if method == "c-replay":
         cert, _ = orbit.solve_orbit_cert(I.tree, I.H, I.s, I.m, I.T)
         if cert is None:
@@ -240,7 +247,7 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
             return {"status": "infeasible_exact", "path": "empty_fleet"}
         return export(I, [], "empty_fleet")
     weights = [I.tree.linear_weight(I.s, v) for v in range(I.tree.n)]
-    if method in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-plain"):
+    if method in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-fill-branches", "hybrid-plain"):
         # Every route stays in its unique root branch. Its total fee is fixed by H.
         totals = [w*h for w, h in zip(weights, I.H)]
         for v in reversed(I.order[1:]):
@@ -254,12 +261,17 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
         cert = balanced_groups(I, weights)
         if cert is not None:
             return export(I, cert, "groups")
-        if method in ("hybrid-retry", "hybrid-fill", "hybrid-fill-auto"):
+        if method in ("hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-fill-branches"):
             order = sibling_leaf_order(I, weights)
             if order != I.order:
                 cert = balanced_groups(replace(I, order=order), weights)
                 if cert is not None:
                     return export(I, cert, "groups_retry")
+        if method == "hybrid-fill-branches":
+            cert, details = try_branch_fill(I, fill_leaves)
+            if cert is not None:
+                return dict(export(I, cert, "branch_fill"), branch_fill=details)
+            return dict(solve_milp(I, weights, True, seconds, max_vars), branch_fill=details)
         if method in ("hybrid-fill", "hybrid-fill-auto"):
             if method == "hybrid-fill-auto":
                 from tree_budget_leaf_fill import select_fill_leaf, select_fill_leaves, try_leaf_fill
@@ -291,17 +303,18 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("instance", type=Path)
-    ap.add_argument("--method", choices=["hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-plain",
+    ap.add_argument("--method", choices=["hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-fill-branches", "hybrid-plain",
                                         "ordered", "plain", "c-replay"], default="hybrid")
     ap.add_argument("--seconds", type=float, default=5.)
     ap.add_argument("--max-vars", type=int, default=200_000)
     ap.add_argument("--fill-leaf", type=int, help="explicit leaf for hybrid-fill")
+    ap.add_argument("--fill-leaves", type=int, nargs=2, help="ordered leaf pair for hybrid-fill-branches")
     ap.add_argument("--max-fill-attempts", type=int, choices=(1, 2), default=1,
                     help="candidate limit for hybrid-fill-auto (default: 1)")
     args = ap.parse_args()
     instance = Instance.read(json.loads(args.instance.read_text(encoding="utf-8")))
     print(json.dumps(solve(instance, args.method, args.seconds, args.max_vars, fill_leaf=args.fill_leaf,
-                           max_fill_attempts=args.max_fill_attempts)))
+                           max_fill_attempts=args.max_fill_attempts, fill_leaves=args.fill_leaves)))
 
 
 if __name__ == "__main__":
