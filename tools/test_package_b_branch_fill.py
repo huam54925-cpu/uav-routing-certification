@@ -63,8 +63,11 @@ class BranchFillTests(unittest.TestCase):
             def possible(h,w,ys):
                 return any(w*x+other*ys[0]<=budget and w*(h-x)+other*ys[1]<=budget for x in range(h+1))
             expected=possible(hx,wx,ya) and possible(hy,wy,yb)
-            for leaves,precheck in itertools.product(((3,5),(5,3)),(False,True)):
-                cert,d=branch.complete_branch_leaves(I,leaves,base,precheck=precheck)
+            reference={}
+            for leaves,(precheck,reuse) in itertools.product(((3,5),(5,3)),((False,False),(True,False),(True,True))):
+                cert,d=branch.complete_branch_leaves(I,leaves,base,precheck=precheck,reuse_capacities=reuse)
+                if not precheck:reference[leaves]=cert
+                else:self.assertEqual(cert,reference[leaves])
                 self.assertEqual(cert is not None,expected)
                 if cert is None:continue
                 self.assertLessEqual(len(cert),len(base)+2)
