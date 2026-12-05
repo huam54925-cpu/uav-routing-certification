@@ -213,11 +213,15 @@ def solve_milp(I, weights, ordered, seconds, max_vars):
     return {"status": status, "path": mode, "message": result.message}
 
 
-def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None):
+def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None, max_fill_attempts=1):
     if method not in ("hybrid", "hybrid-retry", "hybrid-fill", "hybrid-fill-auto", "hybrid-plain", "ordered", "plain", "c-replay"):
         raise ValueError("unknown method")
     if not math.isfinite(seconds) or seconds <= 0 or max_vars < 1:
         raise ValueError("invalid MILP limits")
+    if type(max_fill_attempts) is not int or max_fill_attempts not in (1, 2):
+        raise ValueError("max_fill_attempts must be 1 or 2")
+    if method != "hybrid-fill-auto" and max_fill_attempts != 1:
+        raise ValueError("max_fill_attempts=2 requires hybrid-fill-auto")
     if method == "hybrid-fill":
         from tree_budget_leaf_fill import try_leaf_fill, validate_leaf
         validate_leaf(I, fill_leaf)
@@ -258,16 +262,24 @@ def solve(I, method="hybrid", seconds=5.0, max_vars=200_000, *, fill_leaf=None):
                     return export(I, cert, "groups_retry")
         if method in ("hybrid-fill", "hybrid-fill-auto"):
             if method == "hybrid-fill-auto":
-                from tree_budget_leaf_fill import select_fill_leaf, try_leaf_fill
-                selected = select_fill_leaf(I, weights)
-                if selected is None:
-                    return dict(solve_milp(I, weights, True, seconds, max_vars),
-                                leaf_fill=dict(leaf=None,reason="no_candidate",attempts=0))
-            else:
-                selected = fill_leaf
-            cert, details = try_leaf_fill(I, selected)
-            if method == "hybrid-fill-auto":
-                details = dict(details, attempts=1)
+                from tree_budget_leaf_fill import select_fill_leaf, select_fill_leaves, try_leaf_fill
+                if max_fill_attempts == 1:
+                    first = select_fill_leaf(I, weights)
+                    candidates = [] if first is None else [first]
+                else:
+                    candidates = select_fill_leaves(I, weights, limit=max_fill_attempts)
+                history = []
+                details = dict(leaf=None,reason="no_candidate",attempts=0)
+                for selected in candidates:
+                    # Each candidate starts independently from the same original instance.
+                    cert, attempt = try_leaf_fill(I, selected)
+                    history.append(dict(attempt))
+                    details = dict(attempt, attempts=len(history))
+                    if cert is not None:
+                        return dict(export(I, cert, "leaf_fill"), leaf_fill=details, fill_attempts=history)
+                return dict(solve_milp(I, weights, True, seconds, max_vars),
+                            leaf_fill=details, fill_attempts=history)
+            cert, details = try_leaf_fill(I, fill_leaf)
             if cert is not None:
                 return dict(export(I, cert, "leaf_fill"), leaf_fill=details)
             # A failed fixed grouping says nothing about global feasibility.
@@ -284,9 +296,12 @@ def main():
     ap.add_argument("--seconds", type=float, default=5.)
     ap.add_argument("--max-vars", type=int, default=200_000)
     ap.add_argument("--fill-leaf", type=int, help="explicit leaf for hybrid-fill")
+    ap.add_argument("--max-fill-attempts", type=int, choices=(1, 2), default=1,
+                    help="candidate limit for hybrid-fill-auto (default: 1)")
     args = ap.parse_args()
     instance = Instance.read(json.loads(args.instance.read_text(encoding="utf-8")))
-    print(json.dumps(solve(instance, args.method, args.seconds, args.max_vars, fill_leaf=args.fill_leaf)))
+    print(json.dumps(solve(instance, args.method, args.seconds, args.max_vars, fill_leaf=args.fill_leaf,
+                           max_fill_attempts=args.max_fill_attempts)))
 
 
 if __name__ == "__main__":

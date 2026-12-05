@@ -1,5 +1,6 @@
 """Complete one positive-fee non-root-parent leaf in fixed sparse route patterns."""
 from dataclasses import replace
+from heapq import nsmallest
 
 from tree_budget_fast import balanced_groups, natural
 from tree_budget_leaf_merge import checked_patterns
@@ -7,12 +8,20 @@ from tree_budget_leaf_merge import checked_patterns
 
 def select_fill_leaf(I, weights=None):
     """One experimental candidate: demand descending, exact fee then vertex ascending."""
+    candidates = select_fill_leaves(I, weights, limit=1)
+    return candidates[0] if candidates else None
+
+
+def select_fill_leaves(I, weights=None, *, limit=2):
+    """Return at most limit candidates in the existing exact selection order."""
+    if type(limit) is not int or limit not in (1, 2):
+        raise ValueError('fill candidate limit must be 1 or 2')
     if weights is None:
         weights = [I.tree.linear_weight(I.s,v) for v in range(I.tree.n)]
     parents = {I.tree.parent[v] for v in I.order[1:]}
     candidates = (v for v in I.order[1:] if v not in parents
                   and I.tree.parent[v] != I.tree.root and I.H[v] > 0 and weights[v] > 0)
-    return min(candidates, key=lambda v: (-I.H[v],weights[v],v), default=None)
+    return nsmallest(limit, candidates, key=lambda v: (-I.H[v],weights[v],v))
 
 
 def validate_leaf(I, leaf):
