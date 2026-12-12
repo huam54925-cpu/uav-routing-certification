@@ -4,9 +4,9 @@
 
 Can an integer flow on a rooted tree be decomposed into depot routes, each within its own service budget? This repository develops the mathematics, Lean 4 proofs, executable certificate checkers, and search algorithms for that question. The current research connects **polynomial verification**, **exact optimization modulo route permutations**, and **practical external search** through a shared certificate format.
 
-[Results](#research-results) · [Latest theorem](#when-route-labels-matter) · [Experiments](#measured-search-behavior) · [Reproduce](#reproduce-and-audit) · [Source map](#further-reading)
+[Results](#research-results) · [Route labels](#when-route-labels-matter) · [Experiments](#measured-search-behavior) · [Reproduce](#reproduce-and-audit) · [Source map](#further-reading)
 
-*Research overview updated December 11, 2026. Each linked report records its own validation date and scope.*
+*Research overview updated December 12, 2026. Each linked report records its own validation date and scope.*
 
 ```mermaid
 flowchart LR
@@ -27,7 +27,8 @@ Package A checks the supplied witness. Package C also characterizes the entire f
 | **What does a route certificate capture?** | Exact equivalence between budget-feasible tree routes and flow compatibility together with an edge-count matrix satisfying column sums, one depot departure per row, ancestor closure, and row budgets. Rows can be realized as routes. | **Lean.** [Tree-budget criterion](LeanCompletion/UAV/TreeBudgetCriterion.lean), [matrix theorem and model](docs/TREE_BUDGET_MATRIX.md). |
 | **A — Can binary instances have efficiently checkable witnesses?** | Every feasible instance has a sparse certificate of quadratic bit length. A standard TM2 machine verifies the binary language in polynomial time, yielding a formal NP-membership theorem. | **Lean.** [`UAVProof.A4Verifier.tree_budget_inNP`](LeanCompletion/UAV/TreeBudgetVerifierNP.lean), [A0–A4 acceptance record](docs/TREE_BUDGET_TM2_VERIFIER.md). |
 | **C — Can search identify routes up to permutation?** | Joint activity/cost histograms characterize route-permutation orbits. Exact joins yield a solver for the feasible-budget region: empty, all rational budgets, or a least feasible budget. Certificate reconstruction connects the solver to A. | **Lean.** [Orbit region theorem](verification/runs/2026-11-25-package-c-orbit/TreeBudgetOrbitRegion.lean), [certificate solver](verification/runs/2026-11-25-package-c-orbit/TreeBudgetOrbitCert.lean), [A bridge](verification/runs/2026-11-25-package-c-orbit/TreeBudgetOrbitPackageABridge.lean). |
-| **B — What information must a labeled subtree interface retain?** | In a five-vertex construction, a specified external completion accepts an internal positive composition exactly when the two labeled compositions agree. | **Lean, December 11.** [`fiveVertex_checkCertificate_iff`](LeanCompletion/UAV/TreeBudgetFiveVertexGlue.lean), [proof and regression report](docs/PACKAGE_B_FIVE_VERTEX_GLUE.md). |
+| **B — What does a fixed exterior need to know?** | On a finite rooted tree, the active labels and the linear cost of each row suffice for the same checker result under the root-child cap. | **Lean.** [Boundary key theorem](LeanCompletion/UAV/TreeBudgetBoundaryKey.lean), [proof and tests](docs/PACKAGE_B_BOUNDARY_KEY.md). |
+| **B — How many explicit representatives are necessary?** | In the five-vertex family, fixed labels require all positive compositions. Permuting whole interior rows reduces the minimum to one per integer partition with exactly $m$ parts. | **Lean.** [Labeled count](docs/PACKAGE_B_FIVE_VERTEX_COUNT.md), [permutation and partition theorems](docs/PACKAGE_B_FIVE_VERTEX_PERM.md). |
 | **B — When is first-pass grouping complete?** | An exact minimum-budget formula and order-independent completeness for a whole tree consisting of one nonroot parent and equal-effective-fee leaves. | **Paper proof + independent exhaustive checks, December 11.** [Theorem, assumptions, and 720 budget checks](docs/PACKAGE_B_GROUP_COMPLETENESS.md). This grouping theorem is not yet formalized in Lean. |
 
 Polynomial verification concerns the size and checking of a witness; the exact search algorithms do not have a general polynomial-time guarantee. The formal NP-membership result is also distinct from the [strict-hub reduction and its remaining machine-cost obligations](docs/HUB_REDUCTION_ENCODING_STATUS.md).
@@ -43,7 +44,7 @@ The general matrix equivalence permits rational signed fees and budgets. Normali
 
 ## When route labels matter
 
-The latest theorem isolates a precise obstruction to discarding labeled interface data. Take the five-vertex tree with edges $o-h$, $h-v$, $v-x$, and $h-y$, cut at $h-v$, and fix the route labels. Let $c,c'\in\mathbb{N}_{>0}^m$ both sum to $K$, with $m\geq2$.
+The five-vertex theorem isolates a precise obstruction to discarding labeled interface data. Take the five-vertex tree with edges $o-h$, $h-v$, $v-x$, and $h-y$, cut at $h-v$, and fix the route labels. Let $c,c'\in\mathbb{N}_{>0}^m$ both sum to $K$, with $m\geq2$.
 
 For vertex order $(o,h,v,x,y)$, the specified gluing produces row $i$
 
@@ -65,9 +66,20 @@ All column sums and structural constraints already hold for every such pair. The
 | Matching labels | $(1,4)$ | $(1,4)$ | $(5,5)$ | Accept |
 | Swapped internal labels | $(4,1)$ | $(1,4)$ | $(8,2)$ | Reject |
 
-The rejected gluing still has correct column sums. It is a rejection of this supplied certificate, not an infeasibility claim for the instance. This fixed-label theorem and C's permutation quotient use different observation contracts. Representative-count lower bounds and the version allowing route permutations remain open in [#25](https://github.com/huam54925-cpu/uav-routing-certification/issues/25).
+Both matrices have the required column sums. The checker rejects the second gluing because its first row costs 8 against a budget of 5. Swapping the two **interior** rows while keeping the exterior fixed restores costs $(5,5)$. The [fixed-label regressions](verification/CheckTreeBudgetFiveVertexGlue.lean) and [permutation tests](verification/CheckTreeBudgetFiveVertexPerm.lean) check these outcomes directly.
 
-The [kernel regression source](verification/CheckTreeBudgetFiveVertexGlue.lean) checks five concrete matrices, their costs and acceptance values, the rejected examples' structure/columns, and the $K<m$ boundary. The recorded targeted build and audit both exited **0**; the 44 audited declarations use only subsets of `propext`, `Classical.choice`, and `Quot.sound`.
+For general tree cuts, [B1](docs/PACKAGE_B_BOUNDARY_KEY.md) proves that two locally valid interiors with the same active labels and per-label linear costs give identical checker results for every supplied exterior supported outside the cut. The costs include the nonroot parent's service charge. At a root child, each row may cross the top edge at most once.
+
+For the five-vertex family, [B3](LeanCompletion/UAV/TreeBudgetFiveVertexCount.lean) and [B4](LeanCompletion/UAV/TreeBudgetFiveVertexPartition.lean) give the **minimum size of an explicit subset** that preserves all exterior queries. For $K\ge m\ge 2$, fixed labels require $\binom{K-1}{m-1}$ representatives. Allowing one interior row permutation per query requires $p_m(K)$, the number of partitions of $K$ into exactly $m$ positive parts.
+
+| Routes $m$ | Total $K$ | Fixed labels | Interior permutation allowed |
+| ---: | ---: | ---: | ---: |
+| 2 | 5 | 4 | 2 |
+| 3 | 7 | 15 | 4 |
+| 3 | 10 | 36 | 8 |
+| 4 | 12 | 165 | 15 |
+
+The compatibility matrix has rank $p_m(K)$ over every field. With fixed rational weights, one cheapest member per orbit suffices. A single subset that must preserve optima for **all** weights needs every member. The [B4 report](docs/PACKAGE_B_FIVE_VERTEX_PERM.md) connects the criterion to Package C's joint histogram on this family. These counts do not bound the size of C's full table or the runtime of a general solver. The placement and ordering of segments in a supplied walk are separate questions in [#19](https://github.com/huam54925-cpu/uav-routing-certification/issues/19). [#25](https://github.com/huam54925-cpu/uav-routing-certification/issues/25) remains open for overall review.
 
 ## Measured search behavior
 
@@ -95,14 +107,16 @@ Earlier [native B/C comparisons and held-out cases](docs/TREE_BUDGET_FAST_SOLVER
 
 The project pins **Lean 4.30.0-rc2** in [lean-toolchain](lean-toolchain) and mathlib at `5450b53e5ddc75d46418fabb605edbf36bd0beb6` in [lakefile.toml](lakefile.toml). Install Lean through elan, clone this repository, and run commands from its root. `lake exe cache get` can retrieve the pinned mathlib cache.
 
-Start with the latest theorem and its concrete regressions:
+Build the permutation and partition proofs together with their dependencies for the cross-check against Package C.
 
 ```sh
-lake build +LeanCompletion.UAV.TreeBudgetFiveVertexGlue
-lake env lean verification/CheckTreeBudgetFiveVertexGlue.lean
+lake build +LeanCompletion.UAV.TreeBudgetFiveVertexPerm
+lake build +LeanCompletion.UAV.TreeBudgetFiveVertexPartition
+lake build +LeanCompletion.UAV.TreeBudgetBoundaryKey +TreeBudgetOrbitPrototype
+lake env lean verification/CheckTreeBudgetFiveVertexPerm.lean
 ```
 
-The second command prints the public theorem types and `#print axioms` output as well as checking the regression declarations. The [acceptance report](docs/PACKAGE_B_FIVE_VERTEX_GLUE.md) records the successful December 11 run; this README update does not rerun the Lean proofs.
+The last command checks the concrete regressions and prints theorem types and axiom dependencies. See the [December 12 verification report](docs/PACKAGE_B_FIVE_VERTEX_PERM.md) for scope and results.
 
 <details>
 <summary>Package A: build the NP-membership theorem and audit its interface</summary>
